@@ -37,14 +37,14 @@ static std::vector<int> smartTeam(int boss) {
     // включая три стойки Монаха, Вора и Барда.
     // Для Слизня и Некроманта сохранён бонус Лучника против призывов.
     switch (boss) {
-        case BossSlime:    return {0, 2, 4, 8};   // Воин Жрица Лучник Бард
-        case BossDevourer: return {0, 1, 5, 7};   // Воин Маг Паладин Друид
-        case BossKnight:   return {0, 2, 11, 9};  // Воин Жрица Монах(молния) Сейдмард: магия против брони
-        case BossArchmage: return {0, 1, 4, 10};  // Воин Маг Лучник Монах(ветер): отражение по площади
-        case BossDruid:    return {0, 1, 3, 9};   // Воин Маг Вор Сейдмард
-        case BossTroll:    return {0, 2, 12, 7};  // Воин Жрица Монах(земля) Друид
-        case BossNecro:    return {0, 1, 4, 7};   // Воин Маг Лучник Друид
-        default:           return {0, 1, 2, 7};   // дракон: Воин Маг Жрица Друид
+        case BossSlime:    return {0, 2, 4, 12};  // Воин Жрица Лучник Монах(земля)
+        case BossDevourer: return {0, 1, 2, 12};  // Воин Маг Жрица Монах(земля)
+        case BossKnight:   return {0, 2, 7, 12};  // Воин Жрица Друид Монах(земля)
+        case BossArchmage: return {0, 5, 7, 12};  // Воин Паладин Друид Монах(земля)
+        case BossDruid:    return {0, 1, 7, 12};  // Воин Маг Друид Монах(земля)
+        case BossTroll:    return {1, 7, 9, 12};  // Маг Друид Сейдмард Монах(земля)
+        case BossNecro:    return {0, 2, 4, 7};   // Воин Жрица Лучник Друид
+        default:           return {0, 2, 7, 12};  // дракон: Воин Жрица Друид Монах(земля)
     }
 }
 
@@ -89,16 +89,16 @@ static int preferredRace(int cls) {
         case 0:  return static_cast<int>(Race::Goliath);      // Воин: +5 ЗДР
         case 1:  return static_cast<int>(Race::Tiefling);     // Маг: магия игнорирует всю ЗАЩ
         case 2:  return static_cast<int>(Race::Treant);       // Жрица: +2 исходящего лечения
-        case 3:  return static_cast<int>(Race::Gnome);        // Вор: +5% крита
-        case 4:  return static_cast<int>(Race::WoodElf);      // Лучник: +20% дальним боем
+        case 3:  return static_cast<int>(Race::Gnome);        // Вор: +7% крита
+        case 4:  return static_cast<int>(Race::WoodElf);      // Лучник: +25% дальним боем
         case 5:  return static_cast<int>(Race::Treant);       // Паладин: лечение
         case 6:  return static_cast<int>(Race::HalfOrc);      // Берсерк: +3 АТК ниже 50% ЗДР
         case 7:  return static_cast<int>(Race::Treant);       // Друид: лечение
         case 8:  return static_cast<int>(Race::Human);        // Бард: +1 ко всем
         case 9:  return static_cast<int>(Race::Human);        // Сейдмард: +1 ко всем
-        case 10: return static_cast<int>(Race::AirGenasi);    // Монах(ветер): +3 СКР, +10% крита
+        case 10: return static_cast<int>(Race::AirGenasi);    // Монах(ветер): +3 СКР, +12% крита
         case 11: return static_cast<int>(Race::Tiefling);     // Монах(молния): магия без ЗАЩ
-        case 12: return static_cast<int>(Race::EarthGenasi);  // Монах(земля): +3 ЗАЩ, +3 ЗДР
+        case 12: return static_cast<int>(Race::EarthGenasi);  // Монах(земля): +2 ЗАЩ, +3 ЗДР
         default: return static_cast<int>(Race::None);
     }
 }

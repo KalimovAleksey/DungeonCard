@@ -96,7 +96,7 @@ private:
     // Пожирателем герой не даёт щит и не перераспределяет урон.
     bool monkGuards(int idx) const;
 
-    int heroDamage(const Hero& h, const Enemy& e, int atkValue, bool magic, bool ranged) const;
+    int heroDamage(int heroIdx, const Hero& h, const Enemy& e, int atkValue, bool magic, bool ranged) const;
     int hurtHero(int ei, int target, int dmg, CombatAction& act, std::vector<std::string>& log);
     // Внутренний удар: щит, перенаправление Земли и отражение Ветра.
     // allowRedirect=false используется для уже перенаправленной части урона.
@@ -123,11 +123,15 @@ private:
     int dmgReducePct_ = 0;
     EnemyScale scale_;
     std::vector<int> arcaneCharge_;  // счётчик ходов Мага до «Арканного взрыва»
+    std::vector<int> paladinHeal_;   // счётчик атак Паладина до лечения (раз в 2 хода)
     std::vector<int> guardShield_;   // щит Земли: поглощает урон союзника до конца раунда
     std::vector<int> redirected_;    // сколько урона Монах-Земля уже перевёл на себя за раунд
     // Расовые эффекты, живущие только внутри одного боя.
     std::vector<bool> hidden_;       // Тёмный эльф: не цель одиночных атак, пока не проявился
     std::vector<bool> undyingUsed_;  // Нежить: воскрешение один раз за бой
+    std::vector<bool> shifterUsed_;  // Шифтер: «смена формы» один раз за бой
+    std::vector<int> shifterTurns_;  // Шифтер: сколько его атак ещё осталось с бонусом
+    std::vector<int> shifterShield_; // Шифтер: щит, поглощающий урон, пока не израсходован
 
     // механики боссов
     int swallowed_ = -1;       // индекс проглоченного героя

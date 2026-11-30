@@ -13,13 +13,13 @@ constexpr int kMonkChainPct = 130;      // бюджет Молнии в проц
 constexpr int kMonkChainPerTier = 5;    // Перо ветра усиливает цепь
 constexpr int kMonkChainTierCap = 3;    // не больше +15%
 constexpr int kMonkChainTargets = 2;    // цепь идёт максимум по двум целям
-constexpr int kMonkWindBase = 35;       // базовый шанс отражения
+constexpr int kMonkWindBase = 50;       // базовый шанс отражения (было 45)
 constexpr int kMonkWindPerTier = 5;
-constexpr int kMonkWindCap = 50;
-constexpr int kMonkRedirectPct = 20;    // Земля забирает урон союзников (было 30)
-constexpr int kMonkRedirectCapPct = 35; // но не больше 35% макс. ЗДР за раунд
-constexpr int kMonkShieldBase = 3;      // щит в начале раунда: 3 + ЗАЩ/6
-constexpr int kMonkShieldDefDiv = 6;
+constexpr int kMonkWindCap = 60;        // потолок с пером ветра (было 50)
+constexpr int kMonkRedirectPct = 15;    // Земля забирает урон союзников (было 20)
+constexpr int kMonkRedirectCapPct = 25; // но не больше 25% макс. ЗДР за раунд (было 35)
+constexpr int kMonkShieldBase = 3;      // щит в начале раунда: 3 + ЗАЩ/8
+constexpr int kMonkShieldDefDiv = 8;
 
 // «Перо ветра» - единственная реликвия Haste. Её тир усиливает обе стойки.
 int windRelicTier(const Hero& h) {
@@ -108,8 +108,11 @@ void scaleEnemy(Enemy& e, const EnemyScale& scale) {
 
 Combat::Combat(Party& party, std::vector<Enemy> enemies, Rng& rng, int bossId, int floor)
     : party_(party), enemies_(std::move(enemies)), rng_(rng), bossId_(bossId), scale_(enemyScaleForFloor(floor)),
-      arcaneCharge_(party.heroes.size(), 0), guardShield_(party.heroes.size(), 0), redirected_(party.heroes.size(), 0),
-      hidden_(party.heroes.size(), false), undyingUsed_(party.heroes.size(), false) {
+      arcaneCharge_(party.heroes.size(), 0), paladinHeal_(party.heroes.size(), 0),
+      guardShield_(party.heroes.size(), 0), redirected_(party.heroes.size(), 0),
+      hidden_(party.heroes.size(), false), undyingUsed_(party.heroes.size(), false),
+      shifterUsed_(party.heroes.size(), false), shifterTurns_(party.heroes.size(), 0),
+      shifterShield_(party.heroes.size(), 0) {
     // Тёмный эльф начинает бой скрытым: одиночные атаки не целятся в него.
     for (size_t i = 0; i < party.heroes.size(); ++i)
         hidden_[i] = party.heroes[i].race == Race::Drow;
@@ -171,7 +174,7 @@ int Combat::healHero(int idx, int amount, int healerIdx, bool lifesteal) {
             if (party_.heroes[healerIdx].race == Race::Treant) give += 2;
         }
         if (h.race == Race::Elf) give += 2;
-        if (h.race == Race::WaterGenasi) give += 1;
+        if (h.race == Race::WaterGenasi) give += 2;
     }
     if (h.race == Race::Undying) give = give * 3 / 4;
     int di = findBoss(BossDruid);
@@ -270,14 +273,14 @@ void Combat::startRound(std::vector<std::string>& log) {
     for (int i = 0; i < static_cast<int>(party_.heroes.size()); ++i) {
         const Hero& h = party_.heroes[i];
         if (h.race != Race::Aasimar || !h.inFight()) continue;
-        guardShield_[i] += 2;
+        guardShield_[i] += 3;
         CombatAction sa;
         sa.kind = CombatAction::Effect;
         sa.actorHero = true;
         sa.actor = i;
-        sa.hits.push_back({true, i, 2, true, false, false});
+        sa.hits.push_back({true, i, 3, true, false, false});
         events_.push_back(sa);
-        log.push_back(fmt("%s: щит Аасимара +2", h.name.c_str()));
+        log.push_back(fmt("%s: щит Аасимара +3", h.name.c_str()));
     }
     for (int i = 0; i < static_cast<int>(party_.heroes.size()); ++i) {
         if (!monkGuards(i)) continue;  // проглоченный Монах не раздаёт щиты
@@ -382,19 +385,19 @@ void Combat::step(std::vector<std::string>& log) {
 
 // ----------------------------------------------------------------- герои
 
-int Combat::heroDamage(const Hero& h, const Enemy& e, int atkValue, bool magic, bool ranged) const {
+int Combat::heroDamage(int heroIdx, const Hero& h, const Enemy& e, int atkValue, bool magic, bool ranged) const {
     // Руны Сейдмарда снимают часть ЗАЩ для ВСЕХ героев, обычные и магические атаки.
     const int def = std::max(0, e.def - e.defShred);
     int eff = def;
     if (magic) eff = (e.bossId == BossKnight || h.race == Race::Tiefling) ? 0 : def / 2;
     int atk = atkValue;
-    if (h.hp * 2 < h.maxHp) {  // динамические бонусы рас при низком ЗДР
-        if (h.race == Race::HalfOrc) atk += 3;
-        if (h.race == Race::Shifter) atk += 2;
-    }
+    if (h.hp * 2 < h.maxHp && h.race == Race::HalfOrc) atk += 3;  // полуорк: ярость при низком ЗДР
+    // Шифтер: бонус живёт два его хода после «смены формы», а не зависит от ЗДР.
+    if (h.race == Race::Shifter && heroIdx >= 0 && heroIdx < static_cast<int>(shifterTurns_.size()))
+        atk += shifterTurns_[heroIdx] > 0 ? 3 : 0;
     int dmg = calcDmg(atk, eff);
     if (ranged && e.bossId == BossDragon) dmg = dmg * 13 / 10;  // дракон уязвим к дальнему бою
-    if (ranged && h.race == Race::WoodElf) dmg = dmg * 12 / 10;  // лесной эльф: +20% дальним боем
+    if (ranged && h.race == Race::WoodElf) dmg = dmg * 5 / 4;  // лесной эльф: +25% дальним боем
     if (e.bossId == BossNecro && e.boss && anyMinionAlive()) dmg = std::max(1, dmg / 4);  // барьер костей
     return dmg;
 }
@@ -423,9 +426,9 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
 
     int totalDmg = 0;
     int raceCrit = 0;
-    if (h.race == Race::Gnome) raceCrit += 5;
-    if (h.race == Race::AirGenasi) raceCrit += 10;
-    const int critChance = std::min(75, (h.role == Role::Rogue ? 25 : 0) + h.critPct + raceCrit);
+    if (h.race == Race::Gnome) raceCrit += 7;
+    if (h.race == Race::AirGenasi) raceCrit += 12;
+    const int critChance = std::min(75, (h.role == Role::Rogue ? 30 : 0) + h.critPct + raceCrit);
 
     // critMode: 0 - обычный бросок, 1 - крит, -1 - гарантированно не крит.
     // Молния бросает крит один раз на всю цепь, поэтому все её цели получают
@@ -433,7 +436,7 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
     auto hitInto = [&](CombatAction& out, std::vector<int>& killed, int ei, int atkValue, bool magic, bool ranged,
                        int critMode = 0) {
         Enemy& e = enemies_[ei];
-        int dmg = heroDamage(h, e, atkValue, magic, ranged);
+        int dmg = heroDamage(i, h, e, atkValue, magic, ranged);
         bool crit = critMode > 0 || (critMode == 0 && critChance > 0 && rng_.range(1, 100) <= critChance);
         if (crit) dmg *= 2;
         e.hp -= dmg;
@@ -469,7 +472,7 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
         case Role::Archer:
             act.kind = CombatAction::Ranged;
             for (size_t k = 0; k < order.size() && k < 2; ++k)
-                hitInto(act, killed, order[k], order.size() == 1 ? h.atk : h.atk * 8 / 10, false, true);
+                hitInto(act, killed, order[k], order.size() == 1 ? h.atk : h.atk * 9 / 10, false, true);
             break;
         case Role::Monk:
             if (h.stance == Stance::Lightning) {
@@ -545,7 +548,7 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
                 ea.actorHero = true;
                 ea.actor = i;
                 for (int ei : targets)
-                    hitInto(ea, burstKilled, ei, h.atk * 6 / 10, true, true);
+                    hitInto(ea, burstKilled, ei, h.atk * 7 / 10, true, true);
                 events_.push_back(ea);
                 CombatAction sa;
                 sa.kind = CombatAction::Shout;
@@ -604,7 +607,7 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
     if (h.role == Role::Cleric) {
         int a = mostWoundedHero();
         if (a >= 0 && party_.heroes[a].hp * 100 < party_.heroes[a].maxHp * 60) {
-            int gained = healHero(a, h.atk + 3, i);
+            int gained = healHero(a, h.atk + 2, i);
             CombatAction ha;
             ha.kind = CombatAction::Heal;
             ha.actorHero = true;
@@ -619,8 +622,8 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
         for (auto& o : party_.heroes)
             if (o.inFight() && o.hp * 100 < o.maxHp * 85) anyHurt = true;
         if (anyHurt) {
-            // Усиленное цепное лечение: 6/5/4/3... по всем живым союзникам,
-            // к каждой порции добавляется половина защиты друида.
+            // Цепное лечение: 5/4/3/2... по всем живым союзникам,
+            // к каждой порции добавляется треть защиты друида.
             std::vector<int> targets;
             for (int j = 0; j < static_cast<int>(party_.heroes.size()); ++j)
                 if (party_.heroes[j].inFight()) targets.push_back(j);
@@ -629,9 +632,9 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
             ha.kind = CombatAction::Heal;
             ha.actorHero = true;
             ha.actor = i;
-            const int bonus = h.def / 2;
+            const int bonus = h.def / 3;
             for (size_t k = 0; k < targets.size(); ++k) {
-                const int amount = std::max(1, 6 - static_cast<int>(k)) + bonus;
+                const int amount = std::max(1, 5 - static_cast<int>(k)) + bonus;
                 const int gained = healHero(targets[k], amount, i);
                 if (gained > 0) ha.hits.push_back({true, targets[k], gained, true, false, false});
             }
@@ -639,18 +642,24 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
             log.push_back(fmt("%s: цепное лечение (%d целей)", h.name.c_str(), static_cast<int>(ha.hits.size())));
         }
     }
-    if (h.role == Role::Paladin) {
-        int a = mostWoundedHero();
-        if (a >= 0 && party_.heroes[a].hp < party_.heroes[a].maxHp) {
-            int gained = healHero(a, 2, i);
-            if (gained > 0) {
-                CombatAction ha;
-                ha.kind = CombatAction::Heal;
-                ha.actorHero = true;
-                ha.actor = i;
-                ha.hits.push_back({true, a, gained, true, false, false});
-                events_.push_back(ha);
-                log.push_back(fmt("%s лечит %s (+%d)", h.name.c_str(), party_.heroes[a].name.c_str(), gained));
+    // Паладин: раз в 2 атаки лечит на 4. Сначала себя, если ранен, иначе самого раненого союзника.
+    // Счётчик живёт внутри боя, как арканный заряд Мага, и не переносится между схватками.
+    if (h.role == Role::Paladin && i < static_cast<int>(paladinHeal_.size())) {
+        ++paladinHeal_[i];
+        if (paladinHeal_[i] >= 2) {
+            paladinHeal_[i] = 0;
+            int a = (h.hp < h.maxHp && h.inFight()) ? i : mostWoundedHero();
+            if (a >= 0 && party_.heroes[a].hp < party_.heroes[a].maxHp) {
+                int gained = healHero(a, 4, i);
+                if (gained > 0) {
+                    CombatAction ha;
+                    ha.kind = CombatAction::Heal;
+                    ha.actorHero = true;
+                    ha.actor = i;
+                    ha.hits.push_back({true, a, gained, true, false, false});
+                    events_.push_back(ha);
+                    log.push_back(fmt("%s лечит %s (+%d)", h.name.c_str(), party_.heroes[a].name.c_str(), gained));
+                }
             }
         }
     }
@@ -661,7 +670,7 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
             if (best < 0 || party_.heroes[j].atk > party_.heroes[best].atk) best = j;
         }
         if (best >= 0) {
-            const int bonus = std::max(1, h.atk / 2);
+            const int bonus = std::max(1, h.atk / 3);
             party_.heroes[best].buffAtkCombat += bonus;
             party_.heroes[best].recalc();
             CombatAction ha;
@@ -682,6 +691,10 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
         events_.push_back(ha);
         log.push_back(fmt("%s: Провокация!", h.name.c_str()));
     }
+
+    // Шифтер тратит один ход «смены формы» после своего действия.
+    if (h.race == Race::Shifter && i < static_cast<int>(shifterTurns_.size()) && shifterTurns_[i] > 0)
+        --shifterTurns_[i];
 }
 
 // Реакции на удар героя: освобождение пленника Пожирателя, деление слизней.
@@ -806,6 +819,23 @@ int Combat::hurtHeroRaw(int ei, int target, int dmg, CombatAction& act, std::vec
         if (remain <= 0) return 0;
     }
 
+    // Щит «Смены формы» Шифтера живёт до конца боя, пока не будет пробит.
+    if (allowShield && h.inFight() && shifterShield_[target] > 0) {
+        const int absorbed = std::min(shifterShield_[target], remain);
+        shifterShield_[target] -= absorbed;
+        remain -= absorbed;
+        if (absorbed > 0) {
+            CombatAction sa;
+            sa.kind = CombatAction::Effect;
+            sa.actorHero = true;
+            sa.actor = target;
+            sa.hits.push_back({true, target, absorbed, true, false, false});
+            events_.push_back(sa);
+            log.push_back(fmt("%s: смена формы поглотила %d", h.name.c_str(), absorbed));
+        }
+        if (remain <= 0) return 0;
+    }
+
     // Земля забирает часть урона союзников, пока не исчерпан лимит раунда.
     if (allowRedirect && remain > 0) {
         int monk = -1;
@@ -839,11 +869,11 @@ int Combat::hurtHeroRaw(int ei, int target, int dmg, CombatAction& act, std::vec
 
     h.hp -= remain;
 
-    // Нежить: один раз за бой поднимается с 25% макс. ЗДР вместо смерти.
+    // Нежить: один раз за бой поднимается с 20% макс. ЗДР вместо смерти.
     bool revived = false;
     if (!h.alive() && h.race == Race::Undying && !undyingUsed_[target] && swallowed_ != target) {
         undyingUsed_[target] = true;
-        h.hp = std::max(1, h.maxHp / 4);
+        h.hp = std::max(1, h.maxHp / 5);
         revived = true;
         CombatAction ra;
         ra.kind = CombatAction::Effect;
@@ -854,6 +884,21 @@ int Combat::hurtHeroRaw(int ei, int target, int dmg, CombatAction& act, std::vec
         log.push_back(fmt("%s: Нежить поднимается с %d ЗДР!", h.name.c_str(), h.hp));
     }
 
+    // Шифтер: первое же ранение запускает «смену формы» - щит 4 и +3 АТК на его следующие 2 атаки.
+    if (h.race == Race::Shifter && !shifterUsed_[target] && h.alive() && swallowed_ != target) {
+        shifterUsed_[target] = true;
+        shifterTurns_[target] = 2;
+        shifterShield_[target] += 4;
+        heroShout(target, "Смена формы!");
+        CombatAction sa;
+        sa.kind = CombatAction::Effect;
+        sa.actorHero = true;
+        sa.actor = target;
+        sa.hits.push_back({true, target, 4, true, false, false});
+        events_.push_back(sa);
+        log.push_back(fmt("%s: смена формы - щит 4 и +3 АТК на 2 хода", h.name.c_str()));
+    }
+
     act.hits.push_back({true, target, remain, false, false, !h.alive()});
     log.push_back(fmt("%s > %s: -%d%s", enemies_[ei].name.c_str(), h.name.c_str(), remain,
                       h.alive() ? (revived ? " (воскрес)" : "") : " - пал"));
@@ -861,7 +906,7 @@ int Combat::hurtHeroRaw(int ei, int target, int dmg, CombatAction& act, std::vec
     // Огненный генаси: часть полученного урона возвращается атакующему.
     // Не рекурсирует: отскок идёт через reflectToEnemy, минуя hurtHeroRaw.
     if (h.race == Race::FireGenasi && remain > 0 && h.alive() && ei >= 0 && ei < static_cast<int>(enemies_.size()))
-        reflectToEnemy(ei, target, std::max(1, remain * 20 / 100), log);
+        reflectToEnemy(ei, target, std::max(1, remain * 15 / 100), log);
     return remain;
 }
 

@@ -341,7 +341,7 @@ int main() {
         auto one = archerHits({target(5000, 1)});
         CHECK(one.size() == 1 && one[0] == 10 - 1);                       // одна цель: один выстрел, 100%
         auto two = archerHits({target(5000, 1), target(5000, 1)});
-        CHECK(two.size() == 2 && two[0] == 8 - 1 && two[1] == 8 - 1);     // две цели: по 80%
+        CHECK(two.size() == 2 && two[0] == 9 - 1 && two[1] == 9 - 1);     // две цели: по 90%
         auto three = archerHits({target(5000, 1), target(5000, 1), target(5000, 1)});
         CHECK(three.size() == 2);                                         // больше двух не бьёт
     }
@@ -476,7 +476,7 @@ int main() {
 
             Hero earth = base;
             setHeroVariant(earth, 2);
-            CHECK(earth.stance == Stance::Earth && earth.def == 9);  // 5 базы + 4 стойки
+            CHECK(earth.stance == Stance::Earth && earth.def == 7);  // 5 базы + 2 стойки
             setHeroVariant(earth, 99);
             CHECK(earth.stance == Stance::Earth);                    // неверный id игнорируется
 
@@ -535,7 +535,7 @@ int main() {
                 Hero m = tough("Монах", Role::Monk, 10);
                 m.stance = Stance::Wind;
                 m.baseSpd = m.spd = 1;
-                m.relic = gear(ItemKind::Relic, 3, 3, RelicEffect::Haste);  // шанс 50%
+                m.relic = gear(ItemKind::Relic, 3, 3, RelicEffect::Haste);  // шанс 60% (50 + 15 за тир 3, кап 60)
                 m.recalc();
                 Party p;
                 p.heroes = {m};
@@ -569,7 +569,7 @@ int main() {
             CHECK(sawReflect && sawPlain);
         }
 
-        // Земля: щит союзнику + 20% урона на Монаха, но не больше 35% макс. ЗДР за раунд
+        // Земля: щит союзнику + 15% урона на Монаха, но не больше 25% макс. ЗДР за раунд
         {
             Rng rr(23);
             Hero m = makeHero("Монах", Role::Monk, 20, 10, 5, 5);
@@ -586,8 +586,8 @@ int main() {
             Combat cb(p, {boss}, rr);
             std::vector<std::string> lg;
             cb.step(lg);
-            CHECK(p.heroes[0].hp == 13);  // кап: 20 макс. ЗДР * 35% = 7 (вместо 12)
-            CHECK(p.heroes[1].hp <= 0);   // 60 - щит 4 - 7 перенаправлено = 49 > 10
+            CHECK(p.heroes[0].hp == 15);  // кап: 20 макс. ЗДР * 25% = 5 (вместо 9)
+            CHECK(p.heroes[1].hp <= 0);   // 60 - щит 3 - 5 перенаправлено = 52 > 10
         }
 
         // Пожиратель: проглоченный Монах не даёт щит и не забирает урон; после выплёвывания - снова даёт
@@ -669,8 +669,32 @@ int main() {
             if (ev.size() >= 2) {
                 CHECK(!ev[0].hits.empty() && !ev[0].hits[0].heal);
                 CHECK(ev[1].kind == CombatAction::Effect && !ev[1].hits.empty() && ev[1].hits[0].heal);
-                CHECK(ev[1].hits[0].idx == 1 && ev[1].hits[0].amount == 5);  // +атк/2 союзнику после удара
+                CHECK(ev[1].hits[0].idx == 1 && ev[1].hits[0].amount == 3);  // +атк/3 союзнику после удара
             }
+        }
+        {   // паладин: лечит раз в 2 атаки, сначала себя, если ранен
+            Hero pal = tough("Паладин", Role::Paladin, 8);
+            pal.baseSpd = pal.spd = 9;
+            pal.hp = 400;
+            Hero ally = tough("Союзник", Role::Warrior, 8);
+            ally.baseSpd = ally.spd = 5;
+            ally.hp = 300;
+            Rng rr(2);
+            Party p;
+            p.heroes = {pal, ally};
+            Combat cb(p, {dummyEnemy()}, rr);
+            std::vector<std::string> lg;
+            int heals = 0, selfHeals = 0;
+            for (int turn = 0; turn < 6; ++turn) {  // 2 раунда = 2 атаки паладина
+                cb.step(lg);
+                for (const auto& a : cb.events())
+                    if (a.kind == CombatAction::Heal && a.actorHero && a.actor == 0) {
+                        ++heals;
+                        if (!a.hits.empty() && a.hits[0].idx == 0) ++selfHeals;
+                    }
+            }
+            CHECK(heals == 1);      // только на 2-й атаке
+            CHECK(selfHeals == 1);  // приоритет себе
         }
         {   // берсерк: удар -> ярость (доп. удар) -> вампиризм
             Hero z = tough("Берсерк", Role::Berserker, 10);
@@ -708,7 +732,7 @@ int main() {
                 CHECK(ev[1].kind == CombatAction::Heal);
                 int healed = 0;
                 for (auto& h : ev[1].hits) if (h.heal) healed += h.amount;
-                CHECK(healed >= 9);                             // 6 + 5 по двум целям
+                CHECK(healed >= 9);                             // 5 + 4 (+ бонус ЗАЩ) по двум целям
             }
         }
     }
@@ -756,10 +780,10 @@ int main() {
                     if (a.actorHero && a.actor == 0 && a.kind == CombatAction::Heal)
                         for (auto& h : a.hits) { amounts.push_back(h.amount); targets.push_back(h.idx); }
             }
-            const int bonus = bonusDef / 2;
+            const int bonus = bonusDef / 3;
             CHECK(amounts.size() == 4);                                   // все четверо членов отряда
             if (amounts.size() == 4) {
-                CHECK(amounts[0] == 6 + bonus && amounts[1] == 5 + bonus && amounts[2] == 4 + bonus && amounts[3] == 3 + bonus);
+                CHECK(amounts[0] == 5 + bonus && amounts[1] == 4 + bonus && amounts[2] == 3 + bonus && amounts[3] == 2 + bonus);
                 std::set<int> uniq(targets.begin(), targets.end());
                 CHECK(uniq.size() == 4);                                  // каждая цель по разу
             }
@@ -1395,11 +1419,11 @@ int main() {
         Hero h = base;
         setHeroRace(h, 0);  // Человек
         CHECK(h.maxHp == base.maxHp + 1 && h.atk == base.atk + 1 &&
-              h.def == base.def + 1 && h.spd == base.spd + 1);
+              h.def == base.def + 1 && h.spd == base.spd);
 
         Hero d = base;
         setHeroRace(d, 2);  // Дракон
-        CHECK(d.def == base.def + 4 && raceBansArmor(d.race));
+        CHECK(d.maxHp == base.maxHp + 4 && d.def == base.def + 8 && raceBansArmor(d.race));
         Party dp;
         dp.heroes = {d};
         dp.bag.push_back(gear(ItemKind::Armor, 2, 5));
@@ -1408,7 +1432,7 @@ int main() {
 
         Hero o = base;
         setHeroRace(o, 12);  // Орк
-        CHECK(o.atk == base.atk + 2 && o.def == base.def - 2);
+        CHECK(o.atk == base.atk + 3 && o.def == base.def - 2);
 
         Hero n = base;
         setHeroRace(n, 99);
@@ -1422,6 +1446,36 @@ int main() {
         const int armedAtk = fp.heroes[0].atk;
         setHeroRace(fp.heroes[0], 1);
         CHECK(fp.heroes[0].atk == armedAtk + 1 && fp.heroes[0].spd == base.spd - 1);
+    }
+
+    // Шифтер: уникальная механика «Смена формы» вместо копии Полуорка.
+    {
+        Rng rr(77);
+        Party p;
+        Hero s = makeHero("Шифтер", Role::Warrior, 100, 10, 0, 9);
+        setHeroRace(s, 14);  // Шифтер
+        p.heroes = {s};
+        Enemy e;
+        e.name = "Мишень"; e.maxHp = e.hp = 100000; e.atk = 20; e.def = 0; e.spd = 1;
+        Combat cb(p, {e}, rr);
+        std::vector<std::string> lg;
+        std::vector<int> hits;
+        bool shieldSeen = false;
+        for (int turn = 1; turn <= 8; ++turn) {  // 4 полных раунда: герой бьёт перед врагом
+            cb.step(lg);
+            for (const auto& a : cb.events()) {
+                if (a.kind == CombatAction::Effect && a.actorHero && !a.hits.empty() && a.hits[0].heal)
+                    shieldSeen = true;
+                if (a.kind == CombatAction::Melee && a.actorHero && !a.hits.empty())
+                    hits.push_back(a.hits[0].amount);
+            }
+        }
+        CHECK(shieldSeen);       // щит появился и потом поглотил урон
+        CHECK(hits.size() >= 4);
+        CHECK(hits[0] == 10);    // до ранения
+        CHECK(hits[1] == 13);    // +3 АТК, первый ход формы
+        CHECK(hits[2] == 13);    // второй ход формы
+        CHECK(hits[3] == 10);    // форма закончилась, хотя ЗДР ниже половины
     }
 
     // Лечение: Трэнт усиливает исходящее, Эльф/Водный генаси - входящее,
@@ -1442,7 +1496,7 @@ int main() {
         CHECK(cb.healHero(1, 5, 0) == 9);         // 5 + 2 Трэнт + 2 Эльф
         CHECK(cb.healHero(1, 5, 0, true) == 5);   // вампиризм без бонусов
         setHeroRace(p.heroes[1], 17);             // Водный генаси
-        CHECK(cb.healHero(1, 5, 0) == 8);         // 5 + 2 Трэнт + 1
+        CHECK(cb.healHero(1, 5, 0) == 9);         // 5 + 2 Трэнт + 2 Водный генаси
         setHeroRace(p.heroes[1], 15);             // Нежить
         CHECK(cb.healHero(1, 8, 0) == 7);         // (8 + 2) * 3/4
     }
@@ -1479,7 +1533,7 @@ int main() {
         Combat cb(p, {e}, rr);
         std::vector<std::string> lg;
         cb.step(lg);
-        CHECK(p.heroes[0].hp == 25);  // 25% от 100
+        CHECK(p.heroes[0].hp == 20);  // 20% от 100
         cb.step(lg);
         cb.step(lg);
         CHECK(p.heroes[0].hp <= 0);   // второй раз не воскресает
@@ -1495,10 +1549,10 @@ int main() {
         Combat cb(p, {e}, rr);
         std::vector<std::string> lg;
         cb.step(lg);
-        CHECK(cb.enemies()[0].hp == 100000 - 8);  // 20% от 40, мин 1
+        CHECK(cb.enemies()[0].hp == 100000 - 6);  // 15% от 40, мин 1
     }
 
-    // Аасимар получает щит 2 в начале раунда.
+    // Аасимар получает щит 3 в начале раунда.
     {
         Rng rr(59);
         Hero aas = makeHero("Аасимар", Role::Warrior, 100, 5, 0, 1);
@@ -1510,7 +1564,7 @@ int main() {
         Combat cb(p, {e}, rr);
         std::vector<std::string> lg;
         cb.step(lg);
-        CHECK(p.heroes[0].hp == 92);  // 10 - щит 2
+        CHECK(p.heroes[0].hp == 93);  // 10 - щит 3
     }
 
     std::printf(failures ? "Тесты: есть ошибки (%d)\n" : "Тесты пройдены\n", failures);
