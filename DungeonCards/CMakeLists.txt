@@ -55,7 +55,29 @@ if(DC_BUILD_GAME)
     message(FATAL_ERROR "raylib was not found and could not be fetched")
   endif()
 
-  add_executable(DungeonCards src/main.cpp src/game/Game.cpp)
+  # Игровой слой разбит по фичам: screens/ — экраны, ui/ — общая тема и виджеты,
+  # dev/ — отладочная панель. source_group сохраняет эту структуру в Visual Studio.
+  set(DC_GAME_SOURCES
+    src/game/Game.cpp
+    src/game/Display.cpp
+    src/game/ui/Theme.cpp
+    src/game/ui/Widgets.cpp
+    src/game/screens/Menu.cpp
+    src/game/screens/Meta.cpp
+    src/game/screens/HeroSelect.cpp
+    src/game/screens/Build.cpp
+    src/game/screens/Run.cpp
+    src/game/screens/Combat.cpp
+    src/game/screens/Inventory.cpp
+    src/game/screens/Forge.cpp
+    src/game/screens/Shop.cpp
+    src/game/screens/Rest.cpp
+    src/game/screens/Events.cpp
+    src/game/screens/BossReward.cpp
+    src/game/dev/DevPanel.cpp)
+
+  add_executable(DungeonCards src/main.cpp ${DC_GAME_SOURCES})
+  source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX "src" FILES src/main.cpp ${DC_GAME_SOURCES})
   target_link_libraries(DungeonCards PRIVATE dc_core ${DC_RAYLIB_TARGET})
 
   # assets/ рядом с exe (там можно положить font.ttf с кириллицей)

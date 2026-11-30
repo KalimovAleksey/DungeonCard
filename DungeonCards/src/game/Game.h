@@ -19,8 +19,9 @@
 
 namespace dc {
 
-// Экраны: MainMenu -> Select (отряд + босс из трёх) -> Build (строим подземелье) -> Run (поход) -> Result.
-// Pause (Esc) и Settings (разрешение, полный экран) доступны из меню и во время игры.
+// Экраны: MainMenu -> Select (отряд + босс из трёх) -> RaceSelect -> Build -> Run -> Result.
+// Pause (Esc), Settings, Achievements, Legacy и Guide доступны из меню.
+// Реализация экранов лежит в src/game/screens/, общие виджеты — в src/game/ui/.
 class Game {
 public:
     Game();
@@ -41,11 +42,11 @@ private:
     struct Resolution {
         int w, h;
     };
+    // Слот руки при строительстве: карта или пусто.
     struct Slot {
         bool has = false;
         Card card;
     };
-
     // --- анимация боя ---
     struct Lunge {            // рывок атакующего к цели
         bool active = false;
@@ -82,7 +83,7 @@ private:
     static constexpr int kMaxPlacements = 12;
     static constexpr int kMaxDiscards = 4;
 
-    // состояние партии
+    // --- забег: seed, боссы, этажи, рука карт (Game.cpp)
     void rollRun();                 // новый забег: seed и три предложенных босса
     void resetForNewRun(uint32_t seed = 0);
     void nextFloor();
@@ -95,7 +96,7 @@ private:
     void setMessage(const std::string& m, bool bad);
     int chosenCount() const;
 
-    // профиль: артефакты, достижения, Наследие (хранится в profile.sav)
+    // --- профиль и метапрогрессия (Game.cpp, screens/Meta.cpp)
     void loadProfile();
     void saveProfile() const;
     void refreshRoster();           // герои с учётом улучшений Наследия
@@ -106,9 +107,10 @@ private:
     void drawAchievements();
     void drawLegacy();
     void drawGuide();
+    void drawResult();
     void drawArtifact(float cx, float cy, float radius) const;
 
-    // меню и настройки
+    // --- окно, меню и настройки (Display.cpp, screens/Menu.cpp)
     void loadSettings();
     void saveSettings() const;
     void buildResolutionList();
@@ -126,50 +128,72 @@ private:
     void drawSettings();
     void drawButton(int x, int y, int w, int h, const std::string& label, bool selected, bool enabled) const;
 
-    // обновление
+    // --- общий ход событий и диспетчер экранов (Game.cpp)
     void update(float dt);
+    void draw();
+    void drawScreen(Screen s);
+
+    // --- выбор отряда, босса и рас (screens/HeroSelect.cpp)
     void updateSelect();
     void updateRaceSelect();
+    void drawSelect();
+    void drawRaceSelect();
+
+    // --- строительство подземелья (screens/Build.cpp)
     void updateBuild();
+    bool cellAtMouse(Vec2i& out) const;
+    void drawBuild();
+
+    // --- поход и бой (screens/Run.cpp, screens/Combat.cpp)
     void updateRun(float dt);
     void updateExplore(float dt);
-    void updateRestChoice();
-    void updateInventory();
-    void updateShop();
-    void updateForge();
-    void updateBossReward();
-    bool updateDevPanel();
     void onRunStep();
     void spawnActions();
     void updateAnims(float dt);
     void clearAnims();
-
-    void updateEventChoice();
-    void drawEventChoice();
-
-    // отрисовка
-    void draw();
-    void drawScreen(Screen s);
-    void drawSelect();
-    void drawRaceSelect();
-    void drawBuild();
     void drawRunView();
     void drawArena();
-    void drawRestOverlay();
-    void drawInventory();
-    void drawShop();
-    void drawForge();
-    void drawBossReward();
-    void drawDevPanel();
     void drawBossCard(int x, int y, int w, int h, int bossId) const;
     void drawBossIntro();
-    void drawResult();
-    void drawGrid(bool buildMode);
-    void drawRoom(int px, int py, int cell, const Card& c, bool labels, float alpha, bool dim) const;
-    void drawBar(int x, int y, int w, int h, float ratio, Color fill) const;
     void drawSprite(Vector2 c, int size, Color col, const std::string& name, int hp, int maxHp, Flash fl,
                     Vector2 offset, const std::string& tag, const std::string& art, const std::string& art2) const;
     void drawDebuffRunes(const Enemy& e, Vector2 c, int size) const;  // стаки рун Сейдмарда рядом с врагом
+    Vector2 heroCenter(int i) const;
+    Vector2 enemyCenter(int slot, int n) const;
+    Vector2 lungeOffset(bool hero, int idx) const;
+
+    // --- привал (screens/Rest.cpp)
+    void updateRestChoice();
+    void drawRestOverlay();
+
+    // --- инвентарь (screens/Inventory.cpp)
+    void updateInventory();
+    void drawInventory();
+
+    // --- торговец (screens/Shop.cpp)
+    void updateShop();
+    void drawShop();
+
+    // --- кузница (screens/Forge.cpp)
+    void updateForge();
+    void drawForge();
+
+    // --- комната «Событие» (screens/Events.cpp)
+    void updateEventChoice();
+    void drawEventChoice();
+
+    // --- награда за босса (screens/BossReward.cpp)
+    void updateBossReward();
+    void drawBossReward();
+
+    // --- общие элементы поля (ui/Widgets.cpp)
+    void drawGrid(bool buildMode);
+    void drawRoom(int px, int py, int cell, const Card& c, bool labels, float alpha, bool dim) const;
+    void drawBar(int x, int y, int w, int h, float ratio, Color fill) const;
+
+    // --- интерфейс разработчика (dev/DevPanel.cpp)
+    bool updateDevPanel();
+    void drawDevPanel();
 
     // картинки: если файл есть в assets/, рисуется он, иначе встроенный шаблон
     const Texture2D* tex(const std::string& rel) const;
@@ -191,11 +215,6 @@ private:
     void drawTextCentered(const std::string& s, float cx, float y, float size, Color c) const;
     float textWidth(const std::string& s, float size) const;
     std::vector<std::string> wrap(const std::string& s, float maxW, float size) const;
-
-    bool cellAtMouse(Vec2i& out) const;
-    Vector2 heroCenter(int i) const;
-    Vector2 enemyCenter(int slot, int n) const;
-    Vector2 lungeOffset(bool hero, int idx) const;
 
     Font font_{};
     bool ownFont_ = false;
