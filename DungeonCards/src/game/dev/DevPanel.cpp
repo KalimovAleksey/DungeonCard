@@ -117,7 +117,8 @@ void Game::drawDevPanel() {
         DrawRectangle(r.x, r.y, r.w, r.h, !enabled ? Color{28, 29, 36, 255}
                                                    : hover ? Color{56, 62, 84, 255} : Color{36, 38, 52, 255});
         DrawRectangleLines(r.x, r.y, r.w, r.h, selected ? kGood : hover ? kAccent : kGridLine);
-        drawTextCentered(label, r.x + r.w / 2.f, r.y + (r.h - fs) / 2.f - 1.f, fs, enabled ? kText : kDim);
+        drawTextCentered(label, r.x + r.w / 2.f, r.y + (r.h - fs) / 2.f - 1.f, static_cast<float>(fs),
+                         enabled ? kText : kDim);
     };
 
     drawText("ПРЕДМЕТЫ", panel.x + 12.f, panel.y + 60.f, 14, kDim);

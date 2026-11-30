@@ -75,8 +75,8 @@ void Game::applyDisplay() {
     } else {
         ClearWindowState(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_TOPMOST);
         SetWindowSize(settings_.width, settings_.height);
-        const int px = mp.x + (mw - settings_.width) / 2;
-        const int py = mp.y + (mh - settings_.height) / 2;
+        const int px = static_cast<int>(mp.x) + (mw - settings_.width) / 2;
+        const int py = static_cast<int>(mp.y) + (mh - settings_.height) / 2;
         SetWindowPosition(std::max(static_cast<int>(mp.x), px),
                           std::max(static_cast<int>(mp.y), py));
     }

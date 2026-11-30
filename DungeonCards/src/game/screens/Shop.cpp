@@ -81,7 +81,7 @@ void Game::drawShop() {
 
                 if (run_->hasLivingBard()) {
                     drawText(fmt("%d", o.price), r.x + r.w - 100.f, r.y + 20.f, 16, kDim);
-                    DrawLine(r.x + r.w - 100.f, r.y + 33.f, r.x + r.w - 60.f, r.y + 33.f, kBad);
+                    DrawLineV({r.x + r.w - 100.f, r.y + 33.f}, {r.x + r.w - 60.f, r.y + 33.f}, kBad);
                     drawText(fmt("%d", finalPrice), r.x + r.w - 56.f, r.y + 20.f, 26, afford ? kGood : kBad);
                 } else {
                     drawText(fmt("%d", finalPrice), r.x + r.w - 100.f, r.y + 20.f, 26, afford ? kGood : kBad);

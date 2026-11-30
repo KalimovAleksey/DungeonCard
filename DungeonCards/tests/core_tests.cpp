@@ -1135,7 +1135,7 @@ int main() {
             const UpgradeInfo& info = upgradeInfo(u);
             CHECK(!info.name.empty() && !info.desc.empty());
             CHECK(info.maxLevel > 0 && static_cast<int>(info.costs.size()) == info.maxLevel);
-            for (int c : info.costs) CHECK(c > 0);
+            for (int cost : info.costs) CHECK(cost > 0);
             CHECK(upgradeEffect(u, 0) == "нет" && !upgradeEffect(u, 1).empty());
         }
         Meta m;
@@ -1167,13 +1167,13 @@ int main() {
         CHECK(ids.size() == 23);
 
         Profile p;
-        RunSummary s;
-        s.victory = true;
-        s.bossId = BossArchmage;
-        s.squad = {Role::Warrior, Role::Mage, Role::Cleric, Role::Rogue};
-        s.casualties = 0;
-        s.aliveAtEnd = 4;
-        RunReward r = p.recordRun(s);
+        RunSummary summary;
+        summary.victory = true;
+        summary.bossId = BossArchmage;
+        summary.squad = {Role::Warrior, Role::Mage, Role::Cleric, Role::Rogue};
+        summary.casualties = 0;
+        summary.aliveAtEnd = 4;
+        RunReward r = p.recordRun(summary);
         CHECK(r.bossArtifacts == kBossArtifacts);
         CHECK(r.newAchievements.size() == 6);                       // босс + 4 героя + «без потерь»
         CHECK(r.achievementArtifacts == 6 * kAchievementArtifacts);
@@ -1182,15 +1182,15 @@ int main() {
         CHECK(!p.isUnlocked(201));
         CHECK(!p.isUnlocked(100 + static_cast<int>(Role::Bard)));
 
-        RunReward again = p.recordRun(s);                           // повторная победа: только за босса
+        RunReward again = p.recordRun(summary);                     // повторная победа: только за босса
         CHECK(again.total() == kBossArtifacts && again.newAchievements.empty() && p.artifacts == 22);
 
-        RunSummary lost = s;
+        RunSummary lost = summary;
         lost.victory = false;                                       // поражение артефактов не даёт
         RunReward none = p.recordRun(lost);
         CHECK(none.total() == 0 && p.artifacts == 22 && p.runs == 3 && p.wins == 2);
 
-        RunSummary last = s;                                        // победа с одним выжившим
+        RunSummary last = summary;                                  // победа с одним выжившим
         last.bossId = BossDragon;
         last.casualties = 3;
         last.aliveAtEnd = 1;
@@ -1201,14 +1201,14 @@ int main() {
 
         // потеря воскрешённого героя тоже мешает достижению «без потерь»
         Profile q;
-        RunSummary lossy = s;
+        RunSummary lossy = summary;
         lossy.casualties = 1;
         RunReward lrw = q.recordRun(lossy);
         CHECK(!q.isUnlocked(200) && lrw.newAchievements.size() == 5);
 
         // достижение Барда
         Profile bprof;
-        RunSummary bs = s;
+        RunSummary bs = summary;
         bs.squad = {Role::Warrior, Role::Mage, Role::Cleric, Role::Bard};
         RunReward br = bprof.recordRun(bs);
         CHECK(bprof.isUnlocked(100 + static_cast<int>(Role::Bard)));
@@ -1216,11 +1216,11 @@ int main() {
 
         // достижения этажей
         Profile fp;
-        RunSummary f2 = s; f2.floor = 2; f2.bossId = BossDevourer;
+        RunSummary f2 = summary; f2.floor = 2; f2.bossId = BossDevourer;
         RunReward fr2 = fp.recordRun(f2);
         CHECK(fp.isUnlocked(202));
         CHECK(std::find(fr2.newAchievements.begin(), fr2.newAchievements.end(), 202) != fr2.newAchievements.end());
-        RunSummary f3 = s; f3.floor = 3; f3.bossId = BossKnight;
+        RunSummary f3 = summary; f3.floor = 3; f3.bossId = BossKnight;
         RunReward fr3 = fp.recordRun(f3);
         CHECK(fp.isUnlocked(203));
         CHECK(std::find(fr3.newAchievements.begin(), fr3.newAchievements.end(), 203) != fr3.newAchievements.end());
@@ -1354,9 +1354,9 @@ int main() {
             CHECK(r.phase() == RunPhase::EventChoice);
             CHECK(r.eventChoices().size() >= 2);
             CHECK(!r.eventResult().title.empty() && !r.eventResult().story.empty());
-            for (const EventChoice& c : r.eventChoices()) {
-                CHECK(c.id >= 1);
-                CHECK(!c.name.empty() && !c.desc.empty());
+            for (const EventChoice& choice : r.eventChoices()) {
+                CHECK(choice.id >= 1);
+                CHECK(!choice.name.empty() && !choice.desc.empty());
             }
             const bool raven = r.eventResult().title == "Говорящий ворон";
             seen.insert(r.eventResult().title);
@@ -1452,9 +1452,9 @@ int main() {
     {
         Rng rr(77);
         Party p;
-        Hero s = makeHero("Шифтер", Role::Warrior, 100, 10, 0, 9);
-        setHeroRace(s, 14);  // Шифтер
-        p.heroes = {s};
+        Hero shifter = makeHero("Шифтер", Role::Warrior, 100, 10, 0, 9);
+        setHeroRace(shifter, 14);  // Шифтер
+        p.heroes = {shifter};
         Enemy e;
         e.name = "Мишень"; e.maxHp = e.hp = 100000; e.atk = 20; e.def = 0; e.spd = 1;
         Combat cb(p, {e}, rr);

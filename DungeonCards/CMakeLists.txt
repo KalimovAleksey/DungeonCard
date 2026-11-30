@@ -39,6 +39,9 @@ if(DC_BUILD_GAME)
   else()
     message(STATUS "DungeonCards: installed raylib not found, fetching raylib 5.5")
     include(FetchContent)
+    # raylib 5.5 объявляет cmake_minimum_required(VERSION 3.5), а CMake 4 ругается
+    # на такие устаревшие требования. Гасим предупреждение только у стороннего кода.
+    set(CMAKE_WARN_DEPRECATED OFF CACHE BOOL "" FORCE)
     set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(raylib
       GIT_REPOSITORY https://github.com/raysan5/raylib.git
