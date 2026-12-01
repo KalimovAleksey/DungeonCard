@@ -1,7 +1,6 @@
 #include "Combat.h"
 #include <algorithm>
 #include "Assets.h"
-#include "Assets.h"
 #include "Util.h"
 
 namespace dc {
@@ -109,6 +108,7 @@ void scaleEnemy(Enemy& e, const EnemyScale& scale) {
 Combat::Combat(Party& party, std::vector<Enemy> enemies, Rng& rng, int bossId, int floor)
     : party_(party), enemies_(std::move(enemies)), rng_(rng), bossId_(bossId), scale_(enemyScaleForFloor(floor)),
       arcaneCharge_(party.heroes.size(), 0), paladinHeal_(party.heroes.size(), 0),
+      crossbowReload_(party.heroes.size(), 0),
       guardShield_(party.heroes.size(), 0), redirected_(party.heroes.size(), 0),
       hidden_(party.heroes.size(), false), undyingUsed_(party.heroes.size(), false),
       shifterUsed_(party.heroes.size(), false), shifterTurns_(party.heroes.size(), 0),
@@ -464,16 +464,35 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
     act.actorHero = true;
     act.actor = i;
     std::vector<int> killed;
+    bool reloading = false;
     switch (h.role) {
         case Role::Mage:
             act.kind = CombatAction::Ranged;
             hitInto(act, killed, order[0], h.atk, true, true);
             break;
-        case Role::Archer:
+        case Role::Archer: {
             act.kind = CombatAction::Ranged;
-            for (size_t k = 0; k < order.size() && k < 2; ++k)
-                hitInto(act, killed, order[k], order.size() == 1 ? h.atk : h.atk * 9 / 10, false, true);
+            const bool crossbow = heroVariant(h) == 1;
+            if (crossbow && i < static_cast<int>(crossbowReload_.size()) && crossbowReload_[i] > 0) {
+                // Арбалет: после мощного выстрела целый ход уходит на перезарядку.
+                crossbowReload_[i] = 0;
+                reloading = true;
+                CombatAction sa;
+                sa.kind = CombatAction::Shout;
+                sa.actorHero = true;
+                sa.actor = i;
+                sa.text = "Перезарядка";
+                events_.push_back(sa);
+                log.push_back(fmt("%s перезаряжает арбалет.", h.name.c_str()));
+            } else if (crossbow) {
+                hitInto(act, killed, order[0], h.atk * 2, false, true);
+                if (i < static_cast<int>(crossbowReload_.size())) crossbowReload_[i] = 1;
+            } else {
+                for (size_t k = 0; k < order.size() && k < 2; ++k)
+                    hitInto(act, killed, order[k], order.size() == 1 ? h.atk : h.atk * 9 / 10, false, true);
+            }
             break;
+        }
         case Role::Monk:
             if (h.stance == Stance::Lightning) {
                 // Бюджет 170% АТК (+10% за тир Пера, не больше +30%) делится
@@ -498,8 +517,10 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
             hitInto(act, killed, order[0], h.atk, false, false);
             break;
     }
-    events_.push_back(act);
-    afterHeroAction(killed, log);
+    if (!reloading) {
+        events_.push_back(act);
+        afterHeroAction(killed, log);
+    }
 
     // --- способности после атаки ---
     std::vector<int> rageKilled;

@@ -344,14 +344,59 @@ int main() {
         CHECK(two.size() == 2 && two[0] == 9 - 1 && two[1] == 9 - 1);     // две цели: по 90%
         auto three = archerHits({target(5000, 1), target(5000, 1), target(5000, 1)});
         CHECK(three.size() == 2);                                         // больше двух не бьёт
+
+        // Арбалет (вариант Лучника): 200% по одной цели, следующий ход - перезарядка
+        {
+            Rng rr(1);
+            Party party;
+            Hero a = tough("Лучник", Role::Archer, 10);
+            setHeroVariant(a, 1);
+            a.baseSpd = a.spd = 9;
+            party.heroes = {a};
+            Enemy e = target(5000, 1);
+            e.spd = 1;
+            Combat cb(party, {e}, rr);
+            std::vector<std::string> lg;
+            std::vector<int> dmg;
+            int reloads = 0;
+            for (int t = 0; t < 8; ++t) {  // ход, враг, перезарядка, враг, снова ход...
+                cb.step(lg);
+                for (const auto& act : cb.events()) {
+                    if (act.actorHero && act.kind == CombatAction::Ranged)
+                        for (const auto& h : act.hits) dmg.push_back(h.amount);
+                    if (act.kind == CombatAction::Shout && act.text == "Перезарядка") ++reloads;
+                }
+            }
+            CHECK((dmg == std::vector<int>{19, 19}));  // 2 * 10 - 1 ЗАЩ
+            CHECK(reloads == 2);
+        }
     }
 
     // --------------------------------------------- новые классы и их умения
     {
         const auto roster = heroRoster();
-        CHECK(roster.size() == 11);
+        CHECK(roster.size() == 10);
         CHECK(roster.back().role == Role::Monk && roster.back().name == "Монах");
         CHECK(roster.back().maxHp == 40 && roster.back().atk == 10 && roster.back().def == 5 && roster.back().spd == 5);
+
+        // Сейдмард больше не отдельная карточка: это второй вариант Барда.
+        bool standaloneSeidmard = false;
+        for (const auto& rh : roster) standaloneSeidmard = standaloneSeidmard || rh.role == Role::Seidmard;
+        CHECK(!standaloneSeidmard);
+        const Hero& bardCard = roster[static_cast<int>(Role::Bard)];
+        CHECK(bardCard.maxHp == 29 && bardCard.atk == 8 && bardCard.def == 2 && bardCard.spd == 4);  // среднее Барда и Сейдмарда
+        CHECK(heroVariants(Role::Bard).size() == 2);
+        CHECK(heroVariants(Role::Seidmard).size() == 2);
+        {
+            Hero b = bardCard;
+            setHeroVariant(b, 1);
+            CHECK(b.role == Role::Seidmard && b.name == "Сейдмард");
+            CHECK(b.atk == 8 && b.spd == 4);  // общие усреднённые статы
+            setHeroVariant(b, 0);
+            CHECK(b.role == Role::Bard && b.name == "Бард");
+            setHeroVariant(b, 99);
+            CHECK(b.role == Role::Bard);      // неверный id игнорируется
+        }
 
         // Сейдмард: снимает по 2 ЗАЩ за свой ход, до 6, затем бьёт магией
         {
@@ -1161,7 +1206,7 @@ int main() {
 
     // ------------------------------------------- профиль: артефакты и достижения
     {
-        CHECK(achievements().size() == 23);  // 8 боссов + 11 героев + 4 особых
+        CHECK(achievements().size() == 23);  // 8 боссов + 10 героев + Сейдмард-вариант + 4 особых
         std::set<int> ids;
         for (auto& a : achievements()) { ids.insert(a.id); CHECK(a.reward == kAchievementArtifacts && !a.name.empty() && !a.desc.empty()); }
         CHECK(ids.size() == 23);
@@ -1213,6 +1258,14 @@ int main() {
         RunReward br = bprof.recordRun(bs);
         CHECK(bprof.isUnlocked(100 + static_cast<int>(Role::Bard)));
         CHECK(std::find(br.newAchievements.begin(), br.newAchievements.end(), 100 + static_cast<int>(Role::Bard)) != br.newAchievements.end());
+
+        // достижение Сейдмарда (он теперь вариант Барда, но id роли сохранился)
+        Profile sprof;
+        RunSummary ss = summary;
+        ss.squad = {Role::Warrior, Role::Mage, Role::Cleric, Role::Seidmard};
+        RunReward sr = sprof.recordRun(ss);
+        CHECK(sprof.isUnlocked(100 + static_cast<int>(Role::Seidmard)));
+        CHECK(std::find(sr.newAchievements.begin(), sr.newAchievements.end(), 100 + static_cast<int>(Role::Seidmard)) != sr.newAchievements.end());
 
         // достижения этажей
         Profile fp;

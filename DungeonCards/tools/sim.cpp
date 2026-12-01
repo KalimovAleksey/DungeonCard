@@ -13,17 +13,28 @@
 using namespace dc;
 
 // Классы симулятора: 0 Воин, 1 Маг, 2 Жрица, 3 Вор, 4 Лучник, 5 Паладин, 6 Берсерк, 7 Друид,
-// 8 Бард, 9 Сейдмард, дальше три отдельные стойки Монаха.
-static constexpr int kBaseClasses = static_cast<int>(Role::Monk);  // 10 обычных ролей до Монаха
+// 8 Бард, 9 Сейдмард (вариант Барда), дальше три отдельные стойки Монаха.
+static constexpr int kBaseClasses = static_cast<int>(Role::Monk);  // 10 классов-ролей до Монаха
 static constexpr int kClassCount = kBaseClasses + 3;               // 13 классов с учётом стоек
 
 static Hero classHero(int cls, const std::vector<Hero>& roster) {
-    Hero h = roster[cls < kBaseClasses ? cls : kBaseClasses];  // все стойки берут одного Монаха из heroRoster()
-    if (cls >= kBaseClasses) setHeroVariant(h, cls - kBaseClasses);
-    return h;
+    // Сейдмард - второй вариант Барда, отдельной карточки в ростере больше нет.
+    if (cls == static_cast<int>(Role::Seidmard)) {
+        Hero h = roster[static_cast<int>(Role::Bard)];
+        setHeroVariant(h, 1);
+        return h;
+    }
+    // Три стойки Монаха: Монах - последняя карточка ростера.
+    if (cls >= kBaseClasses) {
+        Hero h = roster.back();
+        setHeroVariant(h, cls - kBaseClasses);
+        return h;
+    }
+    return roster[cls];
 }
 
 static std::string className(int cls, const std::vector<Hero>& roster) {
+    if (cls == static_cast<int>(Role::Seidmard)) return "Сейдмард";
     switch (cls - kBaseClasses) {
         case 0: return "Монах(ветер)";
         case 1: return "Монах(молния)";

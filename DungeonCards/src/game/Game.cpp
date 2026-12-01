@@ -126,7 +126,11 @@ void Game::refreshRoster() {
         const auto& keptHeroes = run_->party().heroes;
         for (auto& h : roster_) {
             for (const auto& kept : keptHeroes) {
-                if (kept.role == h.role && kept.name == h.name) {
+                // Сейдмард - вариант Барда: роль и имя у него другие, но карточка
+                // в ростере одна, поэтому сравниваем семейство ролей.
+                const bool sameSlot = (kept.role == h.role && kept.name == h.name) ||
+                                      (isBardFamily(kept.role) && isBardFamily(h.role));
+                if (sameSlot) {
                     setHeroVariant(h, heroVariant(kept));
                     setHeroRace(h, static_cast<int>(kept.race));
                     break;

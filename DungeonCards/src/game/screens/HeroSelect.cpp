@@ -113,8 +113,9 @@ void Game::updateSelect() {
             int x = kSelX + (i % 4) * (kSelCardW + kSelGap);
             int y = static_cast<int>(kSelY + (i / 4) * (kSelCardH + kSelGap) - selScroll_);
 
-            // Кнопки вариантов (пока только стойки Монаха) обрабатываем раньше,
-            // чем клик по всей карточке, иначе выбор стойки снимал бы героя.
+            // Кнопки вариантов (стойки Монаха, лук/арбалет, Бард/Сейдмард)
+            // обрабатываем раньше, чем клик по всей карточке, иначе выбор
+            // варианта снимал бы героя.
             bool variantClicked = false;
             const auto variants = heroVariants(roster_[i].role);
             for (int v = 0; v < static_cast<int>(variants.size()); ++v) {
@@ -167,7 +168,7 @@ void Game::updateSelect() {
 void Game::drawSelect() {
     drawText("ВЫБОР ОТРЯДА", kSelX, 20, 32, kAccent);
     if (currentFloor_ == 1) {
-        drawText("Выбери четырёх героев (клик или 1-9, 0, -) и босса (Q/W/E). У Монаха - кнопки стойки. Enter - выбрать расы.",
+        drawText("Выбери четырёх героев (клик или 1-9, 0) и босса (Q/W/E). У Лучника, Барда и Монаха - кнопки варианта. Enter - выбрать расы.",
                  kSelX, 60, 16, kDim);
     } else {
         drawText(fmt("ЭТАЖ %d. Выбери следующего босса (Q/W/E). Отряд сохраняется с прошлого этажа.", currentFloor_),
@@ -218,7 +219,8 @@ void Game::drawSelect() {
 
         const auto variants = heroVariants(h.role);
         if (!variants.empty()) {
-            // Универсальные кнопки вариантов: сейчас это три стойки Монаха.
+            // Универсальные кнопки вариантов: стойки Монаха, лук/арбалет Лучника,
+            // Бард/Сейдмард. Список вариантов не зависит от текущей роли.
             const int current = heroVariant(h);
             for (int v = 0; v < static_cast<int>(variants.size()); ++v) {
                 const R r = variantRect(x, y, v, static_cast<int>(variants.size()));

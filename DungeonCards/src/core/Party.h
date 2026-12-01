@@ -14,6 +14,9 @@ enum class Role { Warrior, Mage, Cleric, Rogue, Archer, Paladin, Berserker, Drui
 
 inline bool isHealer(Role r) { return r == Role::Cleric || r == Role::Druid; }
 inline bool isTank(Role r) { return r == Role::Warrior || r == Role::Paladin; }
+// Сейдмард - не отдельная карточка, а второй вариант Барда. Роль остаётся
+// отдельной, чтобы достижения, скидки и руны продолжали работать как раньше.
+inline bool isBardFamily(Role r) { return r == Role::Bard || r == Role::Seidmard; }
 const char* roleTitle(Role r);    // короткое описание роли
 const char* roleAbility(Role r);  // описание умения
 
@@ -38,15 +41,15 @@ struct RaceInfo {
 };
 const RaceInfo& raceInfo(Race r);
 
-// Универсальный «вариант» героя: сейчас это стойки Монаха, позже так же можно
-// дать выбор подкласса любому другому персонажу без правки интерфейса.
+// Универсальный «вариант» героя: стойки Монаха, лук/арбалет Лучника и
+// Бард/Сейдмард. Выбирается кнопками на карточке героя без правки интерфейса.
 struct HeroVariant {
     int id = 0;
     std::string label;
     std::string desc;
 };
 std::vector<HeroVariant> heroVariants(Role r);  // пусто, если у роли нет вариантов
-int heroVariant(const Hero& h);                 // текущий id (для Монаха = Stance)
+int heroVariant(const Hero& h);                 // текущий id (Монах/Лучник = Stance, Сейдмард = 1)
 void setHeroVariant(Hero& h, int id);           // игнорирует чужие роли и неверные id
 
 void setHeroRace(Hero& h, int raceId);          // применяет расу и пересчитывает статы
@@ -81,7 +84,7 @@ const char* itemKindName(ItemKind k);
 struct Hero {
     std::string name;
     Role role = Role::Warrior;
-    Stance stance = Stance::Wind;  // только для Монаха, но поле общее для всех (будущие варианты классов)
+    Stance stance = Stance::Wind;  // вариант: стойка Монаха или лук/арбалет Лучника
     Race race = Race::None;        // раса выбирается после класса, бонусы применяются в recalc() и в бою
     // текущие значения (с учётом снаряжения и баффов)
     int hp = 1, maxHp = 1, atk = 1, def = 0, spd = 1;

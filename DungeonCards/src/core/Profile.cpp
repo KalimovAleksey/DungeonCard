@@ -15,6 +15,10 @@ const std::vector<Achievement>& achievements() {
         for (size_t i = 0; i < roster.size(); ++i) { const auto& h = roster[i];
             v.push_back({100 + static_cast<int>(h.role), "Герои", "Путь героя: " + h.name,
                          "Победить босса с героем " + h.name + " в отряде.", kAchievementArtifacts}); }
+        // Сейдмард - вариант Барда, поэтому отдельной карточки в ростере нет,
+        // но достижение за него остаётся (старые сохранения не ломаются).
+        v.push_back({100 + static_cast<int>(Role::Seidmard), "Герои", "Путь героя: Сейдмард",
+                     "Победить босса с Сейдмардом (вариант Барда) в отряде.", kAchievementArtifacts});
         v.push_back({200, "Особые", "Без потерь", "Победить босса, не потеряв ни одного героя (воскрешённый тоже считается потерей).",
                      kAchievementArtifacts});
         v.push_back({201, "Особые", "Последний герой", "Победить босса, когда в живых остался лишь один герой.", kAchievementArtifacts});

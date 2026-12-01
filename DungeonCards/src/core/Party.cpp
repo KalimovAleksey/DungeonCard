@@ -26,11 +26,11 @@ const char* roleAbility(Role r) {
         case Role::Warrior:   return "Провокация: враги чаще целятся в него. Надёжная опора отряда.";
         case Role::Cleric:    return "Исцеление: на своём ходу лечит самого раненого союзника (АТК+2).";
         case Role::Rogue:     return "Критический удар: 30% шанс удвоить урон. Всегда обезвреживает ловушки: урона нет.";
-        case Role::Archer:    return "Залп: бьёт двух врагов с 90% урона, а единственную цель - одним выстрелом со 100% урона.";
+        case Role::Archer:    return "Залп: две цели по 90% или одна цель на 100%. Вариант «Арбалет»: 200% по одной цели, затем перезарядка.";
         case Role::Paladin:   return "Провокация и благословение: раз в 2 атаки лечит себя на 4, если ранен, иначе самого раненого союзника.";
         case Role::Berserker: return "Ярость: доп. удар ниже половины ЗДР; аура: вампиризм 10% всей группе.";
         case Role::Druid:     return "Цепное лечение: 5/4/3/2+треть ЗАЩ всем союзникам после атаки.";
-        case Role::Bard:      return "Вдохновение: усиливает сильнейшего союзника в бою; даёт скидку у торговца.";
+        case Role::Bard:      return "Вдохновение: усиливает сильнейшего союзника в бою; даёт скидку у торговца. Вариант - Сейдмард.";
         case Role::Mage:      return "Магия: игнорирует половину ЗАЩ; каждый 3-й ход после атаки - арканный взрыв по всем врагам (70% АТК).";
         case Role::Seidmard:  return "Руна: -2 ЗАЩ самому защищённому врагу (до -6) за удар; затем магия 60% АТК. Кузница: -20%.";
         case Role::Monk:      return "Не носит оружие и броню, но тренировка даёт +4 АТК/+2 ЗАЩ. Стойка меняет роль в бою.";
@@ -102,23 +102,61 @@ void setHeroRace(Hero& h, int raceId) {
 }
 
 std::vector<HeroVariant> heroVariants(Role r) {
-    if (r != Role::Monk) return {};
-    std::vector<HeroVariant> out;
-    for (int i = 0; i < 3; ++i) {
-        const Stance s = static_cast<Stance>(i);
-        out.push_back({i, stanceShort(s), stanceDesc(s)});
+    if (r == Role::Monk) {
+        std::vector<HeroVariant> out;
+        for (int i = 0; i < 3; ++i) {
+            const Stance s = static_cast<Stance>(i);
+            out.push_back({i, stanceShort(s), stanceDesc(s)});
+        }
+        return out;
     }
-    return out;
+    if (r == Role::Archer) {
+        return {
+            {0, "Длинный лук", "Залп: две цели по 90% АТК; одна цель - один выстрел на 100%."},
+            {1, "Арбалет", "Один выстрел на 200% АТК, но следующий ход - перезарядка."},
+        };
+    }
+    if (isBardFamily(r)) {
+        return {
+            {0, "Бард", "Вдохновение: +АТК/3 сильнейшему союзнику; скидка 15% у торговца."},
+            {1, "Сейдмард", "Руна: -2 ЗАЩ врагу (до -6), затем магия 60% АТК; скидка 20% в кузнице."},
+        };
+    }
+    return {};
 }
 
 int heroVariant(const Hero& h) {
-    return h.role == Role::Monk ? static_cast<int>(h.stance) : 0;
+    switch (h.role) {
+        case Role::Monk:     return static_cast<int>(h.stance);
+        case Role::Archer:   return h.stance == Stance::Wind ? 0 : 1;
+        case Role::Seidmard: return 1;
+        case Role::Bard:     return 0;
+        default:             return 0;
+    }
 }
 
 void setHeroVariant(Hero& h, int id) {
-    if (h.role != Role::Monk || id < 0 || id >= 3) return;
-    h.stance = static_cast<Stance>(id);
-    h.recalc();  // Земля даёт +4 ЗАЩ сразу, без ожидания следующего пересчёта
+    if (h.role == Role::Monk) {
+        if (id < 0 || id >= 3) return;
+        h.stance = static_cast<Stance>(id);
+        h.recalc();  // Земля даёт +2 ЗАЩ сразу, без ожидания следующего пересчёта
+        return;
+    }
+    if (h.role == Role::Archer) {
+        if (id < 0 || id >= 2) return;
+        // У Лучника поле stance хранит вариант: Ветер = длинный лук, Молния = арбалет.
+        h.stance = id == 0 ? Stance::Wind : Stance::Lightning;
+        h.recalc();
+        return;
+    }
+    if (isBardFamily(h.role)) {
+        if (id < 0 || id >= 2) return;
+        // Оба варианта - одна карточка с общими (усреднёнными) статами,
+        // меняются только роль, имя и боевое умение.
+        h.role = id == 0 ? Role::Bard : Role::Seidmard;
+        h.name = id == 0 ? "Бард" : "Сейдмард";
+        h.recalc();
+    }
 }
 
 const char* itemKindName(ItemKind k) {
@@ -222,8 +260,7 @@ std::vector<Hero> heroRoster() {
         makeHero("Паладин", Role::Paladin,   38, 6, 4, 3),
         makeHero("Берсерк", Role::Berserker, 40, 11, 2, 5),
         makeHero("Друид",   Role::Druid,     27, 4, 1, 4),
-        makeHero("Бард",    Role::Bard,      29, 6, 2, 4),
-        makeHero("Сейдмард", Role::Seidmard,  29, 10, 2, 5),  // стартовые значения после балансировки
+        makeHero("Бард",    Role::Bard,      29, 8, 2, 4),  // среднее Барда и Сейдмарда; Сейдмард - вариант
         // База уже включает «виртуальное снаряжение» 2 тира: +3 АТК, +3 ЗАЩ, +6 ЗДР.
         // Слоты оружия/брони заблокированы, реликвия идёт сверху.
         makeHero("Монах",    Role::Monk,      40, 10, 5, 5),

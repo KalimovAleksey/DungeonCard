@@ -124,6 +124,7 @@ private:
     EnemyScale scale_;
     std::vector<int> arcaneCharge_;  // счётчик ходов Мага до «Арканного взрыва»
     std::vector<int> paladinHeal_;   // счётчик атак Паладина до лечения (раз в 2 хода)
+    std::vector<int> crossbowReload_;  // Арбалет Лучника: 1 = следующий ход уходит на перезарядку
     std::vector<int> guardShield_;   // щит Земли: поглощает урон союзника до конца раунда
     std::vector<int> redirected_;    // сколько урона Монах-Земля уже перевёл на себя за раунд
     // Расовые эффекты, живущие только внутри одного боя.

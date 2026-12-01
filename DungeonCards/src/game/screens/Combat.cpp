@@ -276,6 +276,18 @@ void Game::drawArena() {
         const Hero& h = heroes[i];
         drawSprite(heroCenter(i), 64, roleColor(h.role), h.name, h.hp, h.maxHp, heroFlash_[i], lungeOffset(true, i),
                    h.away ? "В ПАСТИ" : "", heroArt(h.role), "");
+        // Вдохновение Барда: показываем прибавку к АТК рядом с усиленным героем.
+        if (h.alive() && h.buffAtkCombat > 0) {
+            const std::string buff = fmt("+%d АТК", h.buffAtkCombat);
+            const Vector2 hp = heroCenter(i);
+            const float fs = 14.f;
+            const float bw = textWidth(buff, fs) + 14.f;
+            const float bx = hp.x + 38.f;
+            const float by = hp.y - 30.f;
+            DrawRectangle(static_cast<int>(bx), static_cast<int>(by), static_cast<int>(bw), 22, Color{28, 42, 30, 230});
+            DrawRectangleLines(static_cast<int>(bx), static_cast<int>(by), static_cast<int>(bw), 22, kGood);
+            drawText(buff, bx + 7.f, by + 4.f, fs, kGood);
+        }
     }
     for (int i = 0; i < static_cast<int>(enemies.size()) && i < kMaxRoster; ++i) {
         const Enemy& e = enemies[i];
