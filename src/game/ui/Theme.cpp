@@ -33,6 +33,7 @@ Color roleColor(Role r) {
         case Role::Puppeteer: return {120, 110, 235, 255};
         case Role::Assassin:  return {90, 205, 190, 255};
         case Role::Warlord:   return {230, 160, 70, 255};
+        case Role::Crossbowman: return {145, 175, 205, 255};
     }
     return kDim;
 }

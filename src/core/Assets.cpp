@@ -18,6 +18,7 @@ const char* roleKey(Role r) {
         case Role::Puppeteer: return "puppeteer";
         case Role::Assassin:  return "assassin";
         case Role::Warlord:   return "warlord";
+        case Role::Crossbowman: return "crossbowman";
     }
     return "hero";
 }
@@ -65,13 +66,13 @@ std::vector<AssetSpec> assetManifest() {
     };
 
     // герои: бой, выбор отряда, привал, инвентарь
-    const Role roles[14] = {Role::Warrior, Role::Mage, Role::Cleric, Role::Rogue,
+    const Role roles[15] = {Role::Warrior, Role::Mage, Role::Cleric, Role::Rogue,
                             Role::Archer, Role::Paladin, Role::Berserker, Role::Druid,
                             Role::Bard, Role::Seidmard, Role::Monk,
-                            Role::Puppeteer, Role::Assassin, Role::Warlord};
-    const char* roleNames[14] = {"Воин", "Маг", "Жрица", "Вор", "Лучник", "Паладин", "Берсерк", "Друид",
-                                 "Бард", "Сейдмард", "Монах", "Кукловод", "Ассасин", "Полководец"};
-    for (int i = 0; i < 14; ++i)
+                            Role::Puppeteer, Role::Assassin, Role::Warlord, Role::Crossbowman};
+    const char* roleNames[15] = {"Воин", "Маг", "Жрица", "Вор", "Лучник", "Паладин", "Берсерк", "Друид",
+                                 "Бард", "Сейдмард", "Монах", "Кукловод", "Ассасин", "Полководец", "Арбалетчик"};
+    for (int i = 0; i < 15; ++i)
         add(heroArt(roles[i]), 128, 128, "Герои", std::string("Герой: ") + roleNames[i] + ". Лицом вправо (к врагам)");
 
     // боссы

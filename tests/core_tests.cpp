@@ -345,12 +345,13 @@ int main() {
         auto three = archerHits({target(5000, 1), target(5000, 1), target(5000, 1)});
         CHECK(three.size() == 2);                                         // больше двух не бьёт
 
-        // Арбалет (вариант Лучника): 200% по одной цели, следующий ход - перезарядка
+        // Арбалетчик (вариант Лучника): 200% по одной цели, следующий ход - перезарядка
         {
             Rng rr(1);
             Party party;
             Hero a = tough("Лучник", Role::Archer, 10);
             setHeroVariant(a, 1);
+            CHECK(a.role == Role::Crossbowman && a.name == "Арбалетчик");
             a.baseSpd = a.spd = 9;
             party.heroes = {a};
             Enemy e = target(5000, 1);
@@ -402,6 +403,23 @@ int main() {
             CHECK(w.role == Role::Warrior);  // неверный id игнорируется
         }
 
+        // Лучник — базовая карточка, Арбалетчик — полноценный вариант с ролью и достижением.
+        const Hero& archerCard = roster[4];
+        CHECK(archerCard.role == Role::Archer && archerCard.name == "Лучник");
+        CHECK(archerCard.maxHp == 28 && archerCard.atk == 10 && archerCard.def == 1 && archerCard.spd == 6);
+        CHECK(heroVariants(Role::Archer).size() == 2);
+        CHECK(heroVariants(Role::Crossbowman).size() == 2);
+        {
+            Hero a = archerCard;
+            setHeroVariant(a, 1);
+            CHECK(a.role == Role::Crossbowman && a.name == "Арбалетчик");
+            CHECK(a.maxHp == 28 && a.atk == 10 && a.def == 1 && a.spd == 6);  // статы те же
+            setHeroVariant(a, 0);
+            CHECK(a.role == Role::Archer && a.name == "Лучник");
+            setHeroVariant(a, 99);
+            CHECK(a.role == Role::Archer);  // неверный id игнорируется
+        }
+
         // Жрица — базовая карточка, Друид сохраняет роль и достижение как вариант.
         const Hero& clericCard = roster[2];
         CHECK(clericCard.role == Role::Cleric && clericCard.name == "Жрица");
@@ -417,9 +435,9 @@ int main() {
             CHECK(d.role == Role::Cleric && d.name == "Жрица");
         }
 
-        // Новые роли-варианты: те же карточки и статы, role ID 11..13.
+        // Новые роли-варианты: те же карточки и статы, role ID 11..14.
         CHECK(static_cast<int>(Role::Puppeteer) == 11 && static_cast<int>(Role::Assassin) == 12 &&
-              static_cast<int>(Role::Warlord) == 13);
+              static_cast<int>(Role::Warlord) == 13 && static_cast<int>(Role::Crossbowman) == 14);
         {
             Hero p = roster[1];                     // Маг
             setHeroVariant(p, 1);
@@ -442,6 +460,7 @@ int main() {
         CHECK(isTank(Role::Warrior) && isTank(Role::Paladin));
         CHECK(isTank(Role::Berserker) && isTank(Role::Warlord));  // повышенный агр у обоих
         CHECK(!isTank(Role::Mage) && !isTank(Role::Cleric));
+        CHECK(isArcherFamily(Role::Archer) && isArcherFamily(Role::Crossbowman));
 
         // Сейдмард больше не отдельная карточка: это второй вариант Барда.
         bool standaloneSeidmard = false;
@@ -1319,9 +1338,9 @@ int main() {
     {
         const auto paths = manifestPaths();
         CHECK(paths.size() == assetManifest().size());          // без дублей
-        const Role roles[14] = {Role::Warrior, Role::Mage, Role::Cleric, Role::Rogue, Role::Archer, Role::Paladin,
+        const Role roles[15] = {Role::Warrior, Role::Mage, Role::Cleric, Role::Rogue, Role::Archer, Role::Paladin,
                                 Role::Berserker, Role::Druid, Role::Bard, Role::Seidmard, Role::Monk,
-                                Role::Puppeteer, Role::Assassin, Role::Warlord};
+                                Role::Puppeteer, Role::Assassin, Role::Warlord, Role::Crossbowman};
         for (Role r : roles) CHECK(paths.count(heroArt(r)) > 0);
         for (int b = 0; b < kBossCount; ++b) CHECK(paths.count(bossArt(b)) > 0);
         const RoomType rooms[7] = {RoomType::Start, RoomType::Combat, RoomType::Treasure, RoomType::Trap, RoomType::Rest, RoomType::Boss, RoomType::Shop};
@@ -1366,12 +1385,12 @@ int main() {
 
     // ------------------------------------------- профиль: артефакты и достижения
     {
-        CHECK(achievements().size() == 26);  // 8 боссов + 8 карточек + 6 вариантов + 4 особых
+        CHECK(achievements().size() == 27);  // 8 боссов + 8 карточек + 7 вариантов + 4 особых
         std::set<int> ids;
         for (auto& a : achievements()) { ids.insert(a.id); CHECK(a.reward == kAchievementArtifacts && !a.name.empty() && !a.desc.empty()); }
-        CHECK(ids.size() == 26);
+        CHECK(ids.size() == 27);
         CHECK(ids.count(105) && ids.count(107) && ids.count(109));
-        CHECK(ids.count(111) && ids.count(112) && ids.count(113));
+        CHECK(ids.count(111) && ids.count(112) && ids.count(113) && ids.count(114));
 
         Profile p;
         RunSummary summary;
@@ -1436,6 +1455,14 @@ int main() {
         RunReward sr = sprof.recordRun(ss);
         CHECK(sprof.isUnlocked(100 + static_cast<int>(Role::Seidmard)));
         CHECK(std::find(sr.newAchievements.begin(), sr.newAchievements.end(), 100 + static_cast<int>(Role::Seidmard)) != sr.newAchievements.end());
+
+        // достижение Арбалетчика (вариант Лучника)
+        Profile aprof;
+        RunSummary asum = summary;
+        asum.squad = {Role::Warrior, Role::Mage, Role::Cleric, Role::Crossbowman};
+        RunReward ar = aprof.recordRun(asum);
+        CHECK(aprof.isUnlocked(100 + static_cast<int>(Role::Crossbowman)));
+        CHECK(std::find(ar.newAchievements.begin(), ar.newAchievements.end(), 100 + static_cast<int>(Role::Crossbowman)) != ar.newAchievements.end());
 
         // достижения этажей
         Profile fp;

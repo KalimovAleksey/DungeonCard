@@ -133,6 +133,7 @@ void Game::refreshRoster() {
                                       (isMageFamily(kept.role) && isMageFamily(h.role)) ||
                                       (isClericFamily(kept.role) && isClericFamily(h.role)) ||
                                       (isRogueFamily(kept.role) && isRogueFamily(h.role)) ||
+                                      (isArcherFamily(kept.role) && isArcherFamily(h.role)) ||
                                       (isBerserkerFamily(kept.role) && isBerserkerFamily(h.role)) ||
                                       (isBardFamily(kept.role) && isBardFamily(h.role));
                 if (sameSlot) {
@@ -365,6 +366,12 @@ void Game::update(float dt) {
         }
     }
 
+    // Окно подтверждения новой игры — модальное: остальной ввод заблокирован.
+    if (newGameConfirm_) {
+        updateNewGameConfirm();
+        return;
+    }
+
     if ((IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) && IsKeyPressed(KEY_L)) {
         devOpen_ = !devOpen_;
         devMsg_ = devOpen_ ? "Режим разработчика включён." : "";
@@ -387,12 +394,9 @@ void Game::update(float dt) {
         return;
     }
 
-    // N - вернуться к выбору героев (новая партия, новые боссы на выбор)
+    // N - спросить подтверждение, прежде чем закончить текущий забег.
     if (IsKeyPressed(KEY_N) && (screen_ == Screen::Build || screen_ == Screen::Run || screen_ == Screen::Result)) {
-        resetForNewRun();
-        rollRun();
-        screen_ = Screen::Select;
-        setMessage("Выбери четырёх героев и босса для похода.", false);
+        newGameConfirm_ = true;
         return;
     }
     const bool devConsumed = updateDevPanel();
@@ -431,6 +435,7 @@ void Game::draw() {
         default: drawScreen(screen_); break;
     }
     if (devOpen_) drawDevPanel();
+    if (newGameConfirm_) drawNewGameConfirm();
 }
 
 void Game::drawScreen(Screen sc) {

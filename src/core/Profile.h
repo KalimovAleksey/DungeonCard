@@ -49,7 +49,7 @@ public:
     int artifactsEarned = 0;  // всего заработано
     int runs = 0, wins = 0;
     std::array<int, kBossCount> bossWins{};
-    std::array<int, 14> heroWins{};     // по ролям (Role; Монах = 10, варианты 11..13)
+    std::array<int, 15> heroWins{};     // по ролям (Role; Монах = 10, варианты 11..14)
     std::array<int, 4> floorWins{};     // победы над боссом на этаже 1..3 (индекс = этаж)
     int flawlessWins = 0, lastStandWins = 0;
     std::set<int> unlocked;

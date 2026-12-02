@@ -113,7 +113,7 @@ void Game::updateSelect() {
             int x = kSelX + (i % 4) * (kSelCardW + kSelGap);
             int y = static_cast<int>(kSelY + (i / 4) * (kSelCardH + kSelGap) - selScroll_);
 
-            // Кнопки вариантов (все парные роли, стойки Монаха, лук/арбалет)
+            // Кнопки вариантов (все парные роли и стойки Монаха)
             // обрабатываем раньше, чем клик по всей карточке,
             // иначе выбор варианта снимал бы героя.
             bool variantClicked = false;
@@ -219,8 +219,8 @@ void Game::drawSelect() {
 
         const auto variants = heroVariants(h.role);
         if (!variants.empty()) {
-            // Универсальные кнопки вариантов: все парные роли, стойки Монаха
-            // и лук/арбалет Лучника. Список не зависит от текущей роли.
+            // Универсальные кнопки вариантов: все парные роли и стойки Монаха.
+            // Список не зависит от текущей роли.
             const int current = heroVariant(h);
             for (int v = 0; v < static_cast<int>(variants.size()); ++v) {
                 const R r = variantRect(x, y, v, static_cast<int>(variants.size()));

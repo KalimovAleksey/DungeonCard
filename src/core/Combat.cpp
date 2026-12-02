@@ -525,23 +525,25 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
             if (second >= 0) hitInto(act, killed, second, h.atk * 2 / 5, false, false);
             break;
         }
-        case Role::Archer: {
+        case Role::Archer:
+        case Role::Crossbowman: {
             act.kind = CombatAction::Ranged;
-            const bool crossbow = heroVariant(h) == 1;
-            if (crossbow && i < static_cast<int>(crossbowReload_.size()) && crossbowReload_[i] > 0) {
-                // Арбалет: после мощного выстрела целый ход уходит на перезарядку.
-                crossbowReload_[i] = 0;
-                reloading = true;
-                CombatAction sa;
-                sa.kind = CombatAction::Shout;
-                sa.actorHero = true;
-                sa.actor = i;
-                sa.text = "Перезарядка";
-                events_.push_back(sa);
-                log.push_back(fmt("%s перезаряжает арбалет.", h.name.c_str()));
-            } else if (crossbow) {
-                hitInto(act, killed, order[0], h.atk * 2, false, true);
-                if (i < static_cast<int>(crossbowReload_.size())) crossbowReload_[i] = 1;
+            if (h.role == Role::Crossbowman) {
+                if (i < static_cast<int>(crossbowReload_.size()) && crossbowReload_[i] > 0) {
+                    // Арбалетчик: после мощного выстрела целый ход уходит на перезарядку.
+                    crossbowReload_[i] = 0;
+                    reloading = true;
+                    CombatAction sa;
+                    sa.kind = CombatAction::Shout;
+                    sa.actorHero = true;
+                    sa.actor = i;
+                    sa.text = "Перезарядка";
+                    events_.push_back(sa);
+                    log.push_back(fmt("%s перезаряжает арбалет.", h.name.c_str()));
+                } else {
+                    hitInto(act, killed, order[0], h.atk * 2, false, true);
+                    if (i < static_cast<int>(crossbowReload_.size())) crossbowReload_[i] = 1;
+                }
             } else {
                 for (size_t k = 0; k < order.size() && k < 2; ++k)
                     hitInto(act, killed, order[k], order.size() == 1 ? h.atk : h.atk * 9 / 10, false, true);

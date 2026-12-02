@@ -24,6 +24,7 @@ const std::vector<Achievement>& achievements() {
             {Role::Assassin,  "Ассасин",   "вариант Вора"},
             {Role::Warlord,   "Полководец","вариант Берсерка"},
             {Role::Seidmard,  "Сейдмард",  "вариант Барда"},
+            {Role::Crossbowman, "Арбалетчик", "вариант Лучника"},
         };
         for (const auto& var : variants)
             v.push_back({100 + static_cast<int>(var.role), "Герои",

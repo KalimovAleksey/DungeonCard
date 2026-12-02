@@ -20,6 +20,7 @@ const char* roleTitle(Role r) {
         case Role::Puppeteer: return "Связыватель врагов";
         case Role::Assassin:  return "Быстрый убийца";
         case Role::Warlord:   return "Щит и строй";
+        case Role::Crossbowman: return "Тяжёлый стрелок";
     }
     return "";
 }
@@ -29,7 +30,7 @@ const char* roleAbility(Role r) {
         case Role::Warrior:   return "Провокация: враги чаще целятся в него. Вариант «Паладин»: раз в 2 атаки лечит себя на 4, иначе самого раненого союзника.";
         case Role::Cleric:    return "Исцеление: лечит самого раненого союзника (АТК+2), если он ниже 60% ЗДР. Вариант «Друид» лечит всю группу цепью.";
         case Role::Rogue:     return "Крит 30% и обезвреживание ловушек. Вариант «Ассасин»: двойной удар, крит 20% и двойное золото за добивание.";
-        case Role::Archer:    return "Залп: две цели по 90% или одна цель на 100%. Вариант «Арбалет»: 200% по одной цели, затем перезарядка.";
+        case Role::Archer:    return "Залп: две цели по 90% или одна цель на 100%. Вариант «Арбалетчик»: 200% по одной цели, затем перезарядка.";
         case Role::Paladin:   return "Провокация и благословение: раз в 2 атаки лечит себя на 4, если ранен, иначе самого раненого союзника.";
         case Role::Berserker: return "Ярость: доп. удар ниже половины ЗДР; аура вампиризма 10%; агр как у Воина. Вариант «Полководец» даёт стартовый щит.";
         case Role::Druid:     return "Цепное лечение: 5/4/3/2+треть ЗАЩ всем союзникам после атаки.";
@@ -40,6 +41,7 @@ const char* roleAbility(Role r) {
         case Role::Puppeteer: return "Раз в 3 атаки связывает всех живых врагов, включая боссов: они пропускают следующий ход.";
         case Role::Assassin:  return "Двойной удар (100%+40% АТК), крит 20%; ловушки только замечаются. Добивание даёт двойное золото.";
         case Role::Warlord:   return "В начале боя даёт всем щит, равный его ЗАЩ; агр как у Воина. Без ярости и вампиризма.";
+        case Role::Crossbowman: return "Арбалет: 200% АТК по одной цели, затем следующий ход уходит на перезарядку.";
     }
     return "";
 }
@@ -116,10 +118,10 @@ std::vector<HeroVariant> heroVariants(Role r) {
         }
         return out;
     }
-    if (r == Role::Archer) {
+    if (isArcherFamily(r)) {
         return {
-            {0, "Длинный лук", "Залп: две цели по 90% АТК; одна цель - один выстрел на 100%."},
-            {1, "Арбалет", "Один выстрел на 200% АТК, но следующий ход - перезарядка."},
+            {0, "Лучник", "Залп: две цели по 90% АТК; одна цель - один выстрел на 100%."},
+            {1, "Арбалетчик", "Один выстрел на 200% АТК, но следующий ход - перезарядка."},
         };
     }
     if (isWarriorFamily(r)) {
@@ -164,7 +166,8 @@ std::vector<HeroVariant> heroVariants(Role r) {
 int heroVariant(const Hero& h) {
     switch (h.role) {
         case Role::Monk:      return static_cast<int>(h.stance);
-        case Role::Archer:    return h.stance == Stance::Wind ? 0 : 1;
+        case Role::Archer:    return 0;
+        case Role::Crossbowman: return 1;
         case Role::Warrior:   return 0;
         case Role::Paladin:   return 1;
         case Role::Mage:      return 0;
@@ -188,13 +191,6 @@ void setHeroVariant(Hero& h, int id) {
         h.recalc();  // Земля даёт +2 ЗАЩ сразу, без ожидания следующего пересчёта
         return;
     }
-    if (h.role == Role::Archer) {
-        if (id < 0 || id >= 2) return;
-        // У Лучника поле stance хранит вариант: Ветер = длинный лук, Молния = арбалет.
-        h.stance = id == 0 ? Stance::Wind : Stance::Lightning;
-        h.recalc();
-        return;
-    }
     // Парные роли живут на одной карточке: статы не меняются, меняются только
     // роль, имя и боевое умение. Неверный id просто игнорируется.
     auto switchPair = [&](Role base, Role alt, const char* baseName, const char* altName) {
@@ -203,12 +199,13 @@ void setHeroVariant(Hero& h, int id) {
         h.name = id == 0 ? baseName : altName;
         h.recalc();
     };
-    if (isWarriorFamily(h.role))      { switchPair(Role::Warrior,   Role::Paladin,   "Воин",    "Паладин");   return; }
-    if (isMageFamily(h.role))         { switchPair(Role::Mage,      Role::Puppeteer, "Маг",     "Кукловод");  return; }
-    if (isClericFamily(h.role))       { switchPair(Role::Cleric,    Role::Druid,     "Жрица",   "Друид");     return; }
-    if (isRogueFamily(h.role))        { switchPair(Role::Rogue,     Role::Assassin,  "Вор",     "Ассасин");   return; }
-    if (isBerserkerFamily(h.role))    { switchPair(Role::Berserker, Role::Warlord,   "Берсерк", "Полководец"); return; }
-    if (isBardFamily(h.role))         { switchPair(Role::Bard,      Role::Seidmard,  "Бард",    "Сейдмард");  return; }
+    if (isWarriorFamily(h.role))      { switchPair(Role::Warrior,   Role::Paladin,    "Воин",    "Паладин");    return; }
+    if (isMageFamily(h.role))         { switchPair(Role::Mage,      Role::Puppeteer,  "Маг",     "Кукловод");   return; }
+    if (isClericFamily(h.role))       { switchPair(Role::Cleric,    Role::Druid,      "Жрица",   "Друид");      return; }
+    if (isRogueFamily(h.role))        { switchPair(Role::Rogue,     Role::Assassin,   "Вор",     "Ассасин");    return; }
+    if (isArcherFamily(h.role))       { switchPair(Role::Archer,    Role::Crossbowman,"Лучник",  "Арбалетчик"); return; }
+    if (isBerserkerFamily(h.role))    { switchPair(Role::Berserker, Role::Warlord,    "Берсерк", "Полководец"); return; }
+    if (isBardFamily(h.role))         { switchPair(Role::Bard,      Role::Seidmard,   "Бард",    "Сейдмард");   return; }
 }
 
 const char* itemKindName(ItemKind k) {

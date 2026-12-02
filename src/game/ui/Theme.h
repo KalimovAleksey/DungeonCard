@@ -85,6 +85,11 @@ inline bool inRect(Vector2 m, int x, int y, int w, int h) { return inR(m, {x, y,
 // Главное меню: 6 пунктов; пауза использует первые 4 с другим отступом.
 inline R menuBtn(int i, int y0 = 262) { return {490, y0 + i * 62, 300, 52}; }
 inline const R kBackBtn{440, 660, 400, 44};
+
+// Подтверждение новой игры (N): панель по центру и две кнопки.
+inline const R kNewGamePanel{330, 220, 620, 280};
+inline const R kNewGameYesBtn{380, 400, 230, 50};
+inline const R kNewGameNoBtn{670, 400, 230, 50};
 inline R resBtn(int i) { return {440, 190 + i * 58, 400, 48}; }
 
 // Достижения: два столбца с прокруткой.

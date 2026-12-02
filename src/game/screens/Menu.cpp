@@ -53,6 +53,25 @@ void Game::updatePause() {
     }
 }
 
+void Game::updateNewGameConfirm() {
+    const Vector2 m = mouse();
+    const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+
+    // «Нет» / Esc / N закрывают окно и оставляют текущий забег.
+    if ((click && inR(m, kNewGameNoBtn)) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_N)) {
+        newGameConfirm_ = false;
+        return;
+    }
+    // «Да» или Enter подтверждают сброс и возвращают к выбору героев.
+    if ((click && inR(m, kNewGameYesBtn)) || IsKeyPressed(KEY_ENTER)) {
+        newGameConfirm_ = false;
+        resetForNewRun();
+        rollRun();
+        screen_ = Screen::Select;
+        setMessage("Выбери четырёх героев и босса для похода.", false);
+    }
+}
+
 void Game::updateSettings() {
     if (displayFadeDir_ != 0 || displayChangePending_) return;  // переход уже идёт
     const Vector2 m = mouse();
@@ -106,6 +125,25 @@ void Game::drawPause() {
         drawButton(r.x, r.y, r.w, r.h, labels[i], false, true);
     }
     drawTextCentered("Esc - продолжить", kScreenW / 2.f, 570.f, 15, kDim);
+}
+
+void Game::drawNewGameConfirm() {
+    DrawRectangle(0, 0, kScreenW, kScreenH, {0, 0, 0, 180});
+    const R p = kNewGamePanel;
+    DrawRectangle(p.x, p.y, p.w, p.h, kPanel);
+    DrawRectangleLines(p.x, p.y, p.w, p.h, kAccent);
+    drawTextCentered("НОВАЯ ИГРА", kScreenW / 2.f, p.y + 24.f, 32, kAccent);
+
+    const auto lines = wrap("Вы желаете закончить забег и начать новый?", p.w - 60.f, 22);
+    float ty = p.y + 82.f;
+    for (const auto& line : lines) {
+        drawTextCentered(line, kScreenW / 2.f, ty, 22, kText);
+        ty += 30.f;
+    }
+
+    drawButton(kNewGameYesBtn.x, kNewGameYesBtn.y, kNewGameYesBtn.w, kNewGameYesBtn.h, "Да, начать новый", false, true);
+    drawButton(kNewGameNoBtn.x, kNewGameNoBtn.y, kNewGameNoBtn.w, kNewGameNoBtn.h, "Нет, продолжить", false, true);
+    drawTextCentered("Enter - подтвердить, Esc - отмена", kScreenW / 2.f, p.y + p.h - 26.f, 15, kDim);
 }
 
 void Game::drawSettings() {

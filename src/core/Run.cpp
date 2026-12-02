@@ -700,7 +700,11 @@ bool Run::usePotion(int bagIndex, int heroIndex) { return canManage() && party_.
 int Run::restHealPct() const {
     return party_.findAlive(Role::Paladin) ? 40 : meta_.restHealPct();
 }
-bool Run::hasLivingArcher() const { return party_.findAlive(Role::Archer) != nullptr; }
+bool Run::hasLivingArcher() const {
+    for (const auto& h : party_.heroes)
+        if (h.alive() && isArcherFamily(h.role)) return true;
+    return false;
+}
 bool Run::hasLivingBard() const { return party_.findAlive(Role::Bard) != nullptr; }
 bool Run::hasLivingSeidmard() const { return party_.findAlive(Role::Seidmard) != nullptr; }
 bool Run::canRestRevive() const {

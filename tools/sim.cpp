@@ -13,10 +13,11 @@
 using namespace dc;
 
 // Классы симулятора: 0 Воин, 1 Маг, 2 Жрица, 3 Вор, 4 Лучник, 5 Паладин, 6 Берсерк, 7 Друид,
-// 8 Бард, 9 Сейдмард, 10-12 стойки Монаха, 13 Кукловод, 14 Ассасин, 15 Полководец.
-// ID не совпадают с Role: варианты собраны из тех же карточек, что и базовые роли.
+// 8 Бард, 9 Сейдмард, 10-12 стойки Монаха, 13 Кукловод, 14 Ассасин, 15 Полководец,
+// 16 Арбалетчик. ID не совпадают с Role: варианты собраны из тех же карточек, что и базовые роли.
 static constexpr int kBaseClassCount = static_cast<int>(Role::Monk);  // 0..9, как и старые ID ролей
-static constexpr int kClassCount = 16;                                // 10 баз + 3 стойки + 3 варианта
+static constexpr int kClassCount = 17;                                // 10 баз + 3 стойки + 4 варианта
+static constexpr int kCrossbowmanClass = 16;
 
 // Карточка-основа по роли. После объединения Воина/Паладина и Барда/Сейдмарда
 // индексы ростера больше не совпадают с id ролей, поэтому ищем по роли.
@@ -40,6 +41,7 @@ static Hero classHero(int cls, const std::vector<Hero>& roster) {
         case 13: { Hero h = baseHero(Role::Mage,      roster); setHeroVariant(h, 1); return h; }  // Кукловод
         case 14: { Hero h = baseHero(Role::Rogue,     roster); setHeroVariant(h, 1); return h; }  // Ассасин
         case 15: { Hero h = baseHero(Role::Berserker, roster); setHeroVariant(h, 1); return h; }  // Полководец
+        case kCrossbowmanClass: { Hero h = baseHero(Role::Archer, roster); setHeroVariant(h, 1); return h; }  // Арбалетчик
         default:
             if (cls < 0 || cls >= kBaseClassCount) return baseHero(Role::Warrior, roster);
             return baseHero(static_cast<Role>(cls), roster);
@@ -57,6 +59,7 @@ static std::string className(int cls, const std::vector<Hero>& roster) {
         case 13: return "Кукловод";
         case 14: return "Ассасин";
         case 15: return "Полководец";
+        case kCrossbowmanClass: return "Арбалетчик";
         default:
             if (cls < 0 || cls >= kBaseClassCount) return "?";
             return baseHero(static_cast<Role>(cls), roster).name;
@@ -86,7 +89,7 @@ static double weight(const Hero& h, const Item& it) {
         case ItemKind::Weapon:
             if (r == Role::Monk) return 0;  // не носит оружие
             if (isMageFamily(r) || isRogueFamily(r) || isBerserkerFamily(r)) return 3;
-            if (r == Role::Archer) return 2.8;
+            if (isArcherFamily(r)) return 2.8;
             if (r == Role::Seidmard) return 2.5;
             if (r == Role::Warrior) return 2;
             if (r == Role::Paladin) return 1.5;
@@ -99,12 +102,12 @@ static double weight(const Hero& h, const Item& it) {
         case ItemKind::Relic:
             switch (it.relic) {
                 case RelicEffect::Vitality:
-                    return isMageFamily(r) ? 3 : isHealer(r) ? 2.5 : (r == Role::Archer || r == Role::Warlord) ? 2 : 1.5;
+                    return isMageFamily(r) ? 3 : isHealer(r) ? 2.5 : (isArcherFamily(r) || r == Role::Warlord) ? 2 : 1.5;
                 case RelicEffect::Haste:
                     return (isHealer(r) || r == Role::Monk || isRogueFamily(r)) ? 2 : 1;
                 case RelicEffect::Keen:
                     return isRogueFamily(r) ? 3
-                         : (isMageFamily(r) || r == Role::Archer || isBerserkerFamily(r)) ? 2.5
+                         : (isMageFamily(r) || isArcherFamily(r) || isBerserkerFamily(r)) ? 2.5
                          : r == Role::Warrior ? 1.5 : r == Role::Seidmard ? 2 : 0.8;
                 case RelicEffect::Vampire:
                     return (r == Role::Berserker || r == Role::Warrior) ? 3
@@ -136,6 +139,7 @@ static int preferredRace(int cls) {
         case 13: return static_cast<int>(Race::Tiefling);     // Кукловод: магия без ЗАЩ
         case 14: return static_cast<int>(Race::Gnome);        // Ассасин: +7% крита
         case 15: return static_cast<int>(Race::Goliath);      // Полководец: +5 ЗДР
+        case kCrossbowmanClass: return static_cast<int>(Race::WoodElf);  // Арбалетчик: +25% дальним боем
         default: return static_cast<int>(Race::None);
     }
 }
@@ -465,7 +469,7 @@ static Result playOne(int seed, int bossId, bool smartTeamPick, bool smartItems,
 static bool bossHasAdds(int boss) { return boss == BossNecro || boss == BossSlime; }
 static constexpr double kArcherAddsBonus = 10.0;
 
-// Перебор всех C(16,4) = 1820 составов отряда для каждого босса (умная раздача предметов).
+// Перебор всех C(17,4) = 2380 составов отряда для каждого босса (умная раздача предметов).
 static void searchTeams(int games, int policy, int requireRole = -1) {
     auto roster = heroRoster();
     for (int boss = 0; boss < kBossCount; ++boss) {
@@ -487,7 +491,7 @@ static void searchTeams(int games, int policy, int requireRole = -1) {
                         }
                         double pct = 100.0 * w / std::max(1, p);
                         bool archer = false;
-                        for (int id : team) if (id == static_cast<int>(Role::Archer)) archer = true;
+                        for (int id : team) if (id == static_cast<int>(Role::Archer) || id == kCrossbowmanClass) archer = true;
                         const double score = pct + (archer && bossHasAdds(boss) ? kArcherAddsBonus : 0.0);
                         sum += pct; ++n;
                         if (score > best) { best = score; bestRaw = pct; bestT = team; }

@@ -123,9 +123,11 @@ private:
     void updateMainMenu();
     void updatePause();
     void updateSettings();
+    void updateNewGameConfirm();
     void drawMainMenu();
     void drawPause();
     void drawSettings();
+    void drawNewGameConfirm();
     void drawButton(int x, int y, int w, int h, const std::string& label, bool selected, bool enabled) const;
 
     // --- общий ход событий и диспетчер экранов (Game.cpp)
@@ -261,6 +263,7 @@ private:
     float displayFade_ = 0.f;         // 0 - прозрачно, 1 - чёрный экран
     int displayFadeDir_ = 0;          // +1 затемнение, -1 проявление, 0 - покой
     bool displayChangePending_ = false;
+    bool newGameConfirm_ = false;              // открыто окно подтверждения новой игры (N)
     bool quit_ = false;
     Screen prevScreen_ = Screen::MainMenu;     // куда вернуться из паузы
     Screen settingsBack_ = Screen::MainMenu;   // куда вернуться из настроек

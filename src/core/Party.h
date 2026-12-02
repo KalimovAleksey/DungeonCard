@@ -12,7 +12,7 @@ struct Hero;
 // индексируется этим же значением. Сдвиг существующих ролей сломает старые сохранения.
 enum class Role {
     Warrior, Mage, Cleric, Rogue, Archer, Paladin, Berserker, Druid, Bard, Seidmard, Monk,
-    Puppeteer, Assassin, Warlord  // новые роли-варианты: только в конец, ID 11..13
+    Puppeteer, Assassin, Warlord, Crossbowman  // новые роли-варианты: только в конец, ID 11..14
 };
 
 inline bool isHealer(Role r) { return r == Role::Cleric || r == Role::Druid; }
@@ -26,6 +26,7 @@ inline bool isWarriorFamily(Role r) { return r == Role::Warrior || r == Role::Pa
 inline bool isMageFamily(Role r) { return r == Role::Mage || r == Role::Puppeteer; }
 inline bool isClericFamily(Role r) { return r == Role::Cleric || r == Role::Druid; }
 inline bool isRogueFamily(Role r) { return r == Role::Rogue || r == Role::Assassin; }
+inline bool isArcherFamily(Role r) { return r == Role::Archer || r == Role::Crossbowman; }
 inline bool isBerserkerFamily(Role r) { return r == Role::Berserker || r == Role::Warlord; }
 inline bool isBardFamily(Role r) { return r == Role::Bard || r == Role::Seidmard; }
 const char* roleTitle(Role r);    // короткое описание роли
@@ -52,8 +53,8 @@ struct RaceInfo {
 };
 const RaceInfo& raceInfo(Race r);
 
-// Универсальный «вариант» героя: стойки Монаха, лук/арбалет Лучника и все
-// парные роли (Воин/Паладин, Маг/Кукловод, Жрица/Друид, Вор/Ассасин,
+// Универсальный «вариант» героя: стойки Монаха и все парные роли
+// (Воин/Паладин, Маг/Кукловод, Жрица/Друид, Вор/Ассасин, Лучник/Арбалетчик,
 // Берсерк/Полководец, Бард/Сейдмард). Кнопки на карточке героя не меняются.
 struct HeroVariant {
     int id = 0;
@@ -61,7 +62,7 @@ struct HeroVariant {
     std::string desc;
 };
 std::vector<HeroVariant> heroVariants(Role r);  // пусто, если у роли нет вариантов
-int heroVariant(const Hero& h);                 // текущий id (Монах/Лучник = Stance, Паладин/Сейдмард = 1)
+int heroVariant(const Hero& h);                 // текущий id (Монах = Stance, парные роли = 0/1)
 void setHeroVariant(Hero& h, int id);           // игнорирует чужие роли и неверные id
 
 void setHeroRace(Hero& h, int raceId);          // применяет расу и пересчитывает статы
@@ -96,7 +97,7 @@ const char* itemKindName(ItemKind k);
 struct Hero {
     std::string name;
     Role role = Role::Warrior;
-    Stance stance = Stance::Wind;  // вариант: стойка Монаха, лук/арбалет или вторая роль той же карточки
+    Stance stance = Stance::Wind;  // стойка Монаха; у остальных вариантов роль хранится в role
     Race race = Race::None;        // раса выбирается после класса, бонусы применяются в recalc() и в бою
     // текущие значения (с учётом снаряжения и баффов)
     int hp = 1, maxHp = 1, atk = 1, def = 0, spd = 1;
