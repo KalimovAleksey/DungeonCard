@@ -58,6 +58,7 @@ inline const Color kBad{235, 100, 100, 255};
 inline const Color kAccent{250, 210, 90, 255};
 inline const Color kDamage{255, 70, 70, 255};
 inline const Color kHeal{80, 235, 120, 255};
+inline const Color kShield{90, 190, 255, 255};
 inline const Color kCoin{255, 215, 60, 255};
 
 Color roomColor(RoomType t);

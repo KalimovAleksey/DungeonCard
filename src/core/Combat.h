@@ -75,6 +75,8 @@ public:
     std::string status() const;
     // Лечение с учётом расовых бонусов (источник нужен для Трэнта).
     int healHero(int idx, int amount, int healerIdx = -1, bool lifesteal = false);
+    // Суммарный щит героя (Земля/Аасимар, Полководец, Шифтер) для интерфейса.
+    int shieldOf(int idx) const;
 
 private:
     struct Actor { bool hero; int idx; int spd; };

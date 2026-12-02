@@ -206,7 +206,8 @@ void Game::drawBossIntro() {
 }
 
 void Game::drawSprite(Vector2 c, int size, Color col, const std::string& name, int hp, int maxHp, Flash fl,
-                      Vector2 offset, const std::string& tag, const std::string& art, const std::string& art2) const {
+                      Vector2 offset, const std::string& tag, const std::string& art, const std::string& art2,
+                      int shield) const {
     const bool alive = hp > 0;
     const bool captive = !tag.empty();
     const int x = static_cast<int>(c.x + offset.x) - size / 2;
@@ -232,28 +233,28 @@ void Game::drawSprite(Vector2 c, int size, Color col, const std::string& name, i
     const int bw = std::max(size, 72) + 12;
     drawBar(static_cast<int>(c.x) - bw / 2, ty + 20, bw, 7, maxHp ? static_cast<float>(hp) / maxHp : 0.f,
             alive ? kGood : kDim);
-    drawTextCentered(fmt("%d/%d", std::max(0, hp), maxHp), c.x, static_cast<float>(ty + 29), 13, kDim);
+    int hpTextY = ty + 29;
+    if (alive && shield > 0) {
+        // Отдельная полоска щита: видна только пока щит не израсходован.
+        drawBar(static_cast<int>(c.x) - bw / 2, ty + 29, bw, 6, 1.f, kShield);
+        drawText(fmt("+%d", shield), c.x + bw / 2.f + 4.f, static_cast<float>(ty + 27), 11, kShield);
+        hpTextY = ty + 37;
+    }
+    drawTextCentered(fmt("%d/%d", std::max(0, hp), maxHp), c.x, static_cast<float>(hpTextY), 13, kDim);
 }
 
-// Руны Сейдмарда: по одной на каждые 2 снятых ЗАЩ (максимум 3).
-// Рисуем сбоку от спрайта, чтобы не перекрывать полоску здоровья и соседних врагов.
-void Game::drawDebuffRunes(const Enemy& e, Vector2 c, int size) const {
+// Снятая рунами Сейдмарда броня: бейдж «-N ЗАЩ» рядом с врагом,
+// в том же стиле, что и «+N АТК» Барда у союзника.
+void Game::drawEnemyDefShred(const Enemy& e, Vector2 c, int size) const {
     if (!e.alive() || e.defShred <= 0) return;
-    const int stacks = std::min(3, (e.defShred + 1) / 2);
-    const Color rune = roleColor(Role::Seidmard);
-    const float r = 9.f;
-    const float step = r * 2.f + 5.f;
-    const float x0 = c.x + size / 2.f + 16.f + r;
-    const float cy = c.y - 8.f;
-    for (int i = 0; i < stacks; ++i) {
-        const float x = x0 + i * step;
-        const Vector2 top{x, cy - r}, right{x + r * 0.8f, cy}, bottom{x, cy + r}, left{x - r * 0.8f, cy};
-        DrawTriangle(top, right, bottom, rune);
-        DrawTriangle(top, bottom, left, rune);
-        DrawLineV(top, bottom, Color{235, 215, 255, 255});
-        drawTextCentered(fmt("%d", (i + 1) * 2), x, cy - 7.f, 12, {25, 18, 40, 255});
-    }
-    drawTextCentered(fmt("-%d ЗАЩ", e.defShred), x0 + (stacks - 1) * step / 2.f, cy + 13.f, 12, rune);
+    const std::string text = fmt("-%d ЗАЩ", e.defShred);
+    const float fs = 14.f;
+    const float bw = textWidth(text, fs) + 14.f;
+    const float bx = c.x + size / 2.f + 12.f;
+    const float by = c.y - 30.f;
+    DrawRectangle(static_cast<int>(bx), static_cast<int>(by), static_cast<int>(bw), 22, Color{42, 25, 25, 230});
+    DrawRectangleLines(static_cast<int>(bx), static_cast<int>(by), static_cast<int>(bw), 22, kBad);
+    drawText(text, bx + 7.f, by + 4.f, fs, kBad);
 }
 
 void Game::drawArena() {
@@ -275,7 +276,7 @@ void Game::drawArena() {
     for (int i = 0; i < static_cast<int>(heroes.size()) && i < kMaxRoster; ++i) {
         const Hero& h = heroes[i];
         drawSprite(heroCenter(i), 64, roleColor(h.role), h.name, h.hp, h.maxHp, heroFlash_[i], lungeOffset(true, i),
-                   h.away ? "В ПАСТИ" : "", heroArt(h.role), "");
+                   h.away ? "В ПАСТИ" : "", heroArt(h.role), "", c->shieldOf(i));
         // Вдохновение Барда: показываем прибавку к АТК рядом с усиленным героем.
         if (h.alive() && h.buffAtkCombat > 0) {
             const std::string buff = fmt("+%d АТК", h.buffAtkCombat);
@@ -299,7 +300,7 @@ void Game::drawArena() {
         }
         drawSprite(enemyCenter(e.slot, slots), e.size, enemyColor(e), e.name, e.hp, e.maxHp, enemyFlash_[i],
                    lungeOffset(false, i), "", e.art, e.bossId >= 0 ? bossArt(e.bossId) : "");
-        drawDebuffRunes(e, enemyCenter(e.slot, slots), e.size);
+        drawEnemyDefShred(e, enemyCenter(e.slot, slots), e.size);
     }
 
     for (const Proj& p : projs_) {

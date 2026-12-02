@@ -862,6 +862,15 @@ int Combat::hurtHero(int ei, int target, int dmg, CombatAction& act, std::vector
     return hurtHeroRaw(ei, target, dmg, act, log, true, true);
 }
 
+int Combat::shieldOf(int idx) const {
+    if (idx < 0 || idx >= static_cast<int>(party_.heroes.size())) return 0;
+    int total = 0;
+    if (idx < static_cast<int>(guardShield_.size())) total += guardShield_[idx];
+    if (idx < static_cast<int>(warlordShield_.size())) total += warlordShield_[idx];
+    if (idx < static_cast<int>(shifterShield_.size())) total += shifterShield_[idx];
+    return std::max(0, total);
+}
+
 int Combat::absorbWarlordShield(int target, int dmg, std::vector<std::string>& log) {
     if (target < 0 || target >= static_cast<int>(warlordShield_.size()) || dmg <= 0) return dmg;
     if (warlordShield_[target] <= 0 || !party_.heroes[target].inFight()) return dmg;

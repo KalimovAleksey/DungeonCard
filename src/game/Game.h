@@ -158,8 +158,9 @@ private:
     void drawBossCard(int x, int y, int w, int h, int bossId) const;
     void drawBossIntro();
     void drawSprite(Vector2 c, int size, Color col, const std::string& name, int hp, int maxHp, Flash fl,
-                    Vector2 offset, const std::string& tag, const std::string& art, const std::string& art2) const;
-    void drawDebuffRunes(const Enemy& e, Vector2 c, int size) const;  // стаки рун Сейдмарда рядом с врагом
+                    Vector2 offset, const std::string& tag, const std::string& art, const std::string& art2,
+                    int shield = 0) const;
+    void drawEnemyDefShred(const Enemy& e, Vector2 c, int size) const;  // бейдж «-N ЗАЩ» рядом с врагом
     Vector2 heroCenter(int i) const;
     Vector2 enemyCenter(int slot, int n) const;
     Vector2 lungeOffset(bool hero, int idx) const;
