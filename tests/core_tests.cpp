@@ -1685,13 +1685,21 @@ int main() {
             if (r.eventResult().kind == EventKind::LostHero) {
                 CHECK(r.eventResult().replacementRole >= 0);
                 CHECK(!r.eventResult().replacementName.empty());
+                const int race = r.eventResult().replacementRace;
+                CHECK(race >= 0 && race < kRaceCount);
+                // Раса - самая подходящая под роль найденного героя.
+                CHECK(race == static_cast<int>(preferredRaceFor(
+                                  static_cast<Role>(r.eventResult().replacementRole), Stance::Wind)));
             }
             for (const EventChoice& choice : r.eventChoices()) {
                 CHECK(choice.id >= 1);
                 CHECK(!choice.name.empty() && !choice.desc.empty());
-                // Игрок заранее видит, кто именно займёт место героя.
-                if (r.eventResult().kind == EventKind::LostHero && choice.param >= 0)
+                // Игрок заранее видит, кто именно займёт место героя, и его расу.
+                if (r.eventResult().kind == EventKind::LostHero && choice.param >= 0) {
                     CHECK(choice.name.find(r.eventResult().replacementName) != std::string::npos);
+                    CHECK(choice.desc.find(raceInfo(static_cast<Race>(r.eventResult().replacementRace)).name) !=
+                          std::string::npos);
+                }
             }
             const bool raven = r.eventResult().title == "Говорящий ворон";
             seen.insert(r.eventResult().title);
@@ -1723,7 +1731,8 @@ int main() {
             foundSeed = true;
             const int role = r.eventResult().replacementRole;
             const std::string name = r.eventResult().replacementName;
-            CHECK(role >= 0 && !name.empty());
+            const int race = r.eventResult().replacementRace;
+            CHECK(role >= 0 && !name.empty() && race >= 0 && race < kRaceCount);
 
             std::ostringstream os;
             r.save(os);
@@ -1733,10 +1742,13 @@ int main() {
             if (!rr) break;
             CHECK(rr->eventResult().replacementRole == role);
             CHECK(rr->eventResult().replacementName == name);
+            CHECK(rr->eventResult().replacementRace == race);
             CHECK(rr->takeEventChoice(0));
             const Hero& hero = rr->party().heroes[0];
             CHECK(static_cast<int>(hero.role) == role);
             CHECK(hero.name == name);
+            CHECK(static_cast<int>(hero.race) == race);
+            CHECK(hero.race == preferredRaceFor(hero.role, hero.stance));
         }
         CHECK(foundSeed);
     }
@@ -1853,6 +1865,20 @@ int main() {
             CHECK(std::string(raceInfo(static_cast<Race>(i)).desc).size() > 0);
         }
         CHECK(std::string(raceInfo(Race::None).name) == "Нет");
+
+        // Лучшая раса определена для каждой роли (и для всех стоек Монаха).
+        CHECK(preferredRaceFor(Role::Warrior) == Race::Goliath);
+        CHECK(preferredRaceFor(Role::Mage) == Race::Tiefling);
+        CHECK(preferredRaceFor(Role::Cleric) == Race::Treant);
+        CHECK(preferredRaceFor(Role::Rogue) == Race::Gnome);
+        CHECK(preferredRaceFor(Role::Archer) == Race::WoodElf);
+        CHECK(preferredRaceFor(Role::Berserker) == Race::HalfOrc);
+        CHECK(preferredRaceFor(Role::Bard) == Race::Human);
+        CHECK(preferredRaceFor(Role::Monk, Stance::Wind) == Race::AirGenasi);
+        CHECK(preferredRaceFor(Role::Monk, Stance::Lightning) == Race::Tiefling);
+        CHECK(preferredRaceFor(Role::Monk, Stance::Earth) == Race::EarthGenasi);
+        for (int r = 0; r <= static_cast<int>(Role::Crossbowman); ++r)
+            CHECK(preferredRaceFor(static_cast<Role>(r)) != Race::None);
 
         Hero h = base;
         setHeroRace(h, 0);  // Человек

@@ -110,6 +110,36 @@ void setHeroRace(Hero& h, int raceId) {
     h.recalc();
 }
 
+// Та же логика, что у умного симулятора (tools/sim.cpp): раса подбирается под
+// сильную сторону роли. Держим таблицу в одном месте, чтобы событие и баланс
+// не разъезжались.
+Race preferredRaceFor(Role r, Stance stance) {
+    switch (r) {
+        case Role::Warrior:    return Race::Goliath;     // +5 ЗДР танку
+        case Role::Mage:       return Race::Tiefling;    // магия игнорирует ЗАЩ
+        case Role::Cleric:     return Race::Treant;      // +2 к исходящему лечению
+        case Role::Rogue:      return Race::Gnome;       // +7% крита
+        case Role::Archer:     return Race::WoodElf;     // +25% дальним боем
+        case Role::Paladin:    return Race::Treant;      // лечение
+        case Role::Berserker:  return Race::HalfOrc;     // +3 АТК ниже половины ЗДР
+        case Role::Druid:      return Race::Treant;      // лечение
+        case Role::Bard:       return Race::Human;       // +1 ко всем статам
+        case Role::Seidmard:   return Race::Human;       // +1 ко всем статам
+        case Role::Monk:
+            switch (stance) {
+                case Stance::Lightning: return Race::Tiefling;    // молния игнорирует ЗАЩ
+                case Stance::Earth:     return Race::EarthGenasi;  // +2 ЗАЩ и +3 ЗДР
+                case Stance::Wind:
+                default:                return Race::AirGenasi;    // +3 СКР и +12% крита
+            }
+        case Role::Puppeteer:  return Race::Tiefling;    // магия игнорирует ЗАЩ
+        case Role::Assassin:   return Race::Gnome;       // +7% крита
+        case Role::Warlord:    return Race::Goliath;     // +5 ЗДР танку
+        case Role::Crossbowman:return Race::WoodElf;     // +25% дальним боем
+    }
+    return Race::Human;
+}
+
 std::vector<HeroVariant> heroVariants(Role r) {
     if (r == Role::Monk) {
         std::vector<HeroVariant> out;

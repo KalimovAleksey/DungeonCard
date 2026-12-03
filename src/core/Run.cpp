@@ -209,10 +209,14 @@ void Run::makeEventChoices() {
             found.baseDef += (floor_ - 1) / 2;
             found.hp = found.maxHp = found.baseHp;
             found.recalc();
+            // Найденный герой всегда получает самую подходящую под роль расу.
+            setHeroRace(found, static_cast<int>(preferredRaceFor(found.role, found.stance)));
             eventResult_.replacementRole = static_cast<int>(found.role);
             eventResult_.replacementName = found.name;
-            const std::string forecast = fmt("%s: %d ЗДР, %d АТК, %d ЗАЩ", found.name.c_str(), found.maxHp,
-                                             found.atk, found.def);
+            eventResult_.replacementRace = static_cast<int>(found.race);
+            const std::string forecast =
+                fmt("%s (%s): %d ЗДР, %d АТК, %d ЗАЩ", found.name.c_str(), raceInfo(found.race).name,
+                    found.maxHp, found.atk, found.def);
             eventResult_.story =
                 "У тропы сидит воин, отставший от своей группы. Он готов занять место любого из ваших.";
             for (int idx : alive)
@@ -327,10 +331,18 @@ bool Run::takeEventChoice(int choiceIdx) {
             found.buffDef = party_.heroes[c.param].buffDef;
             found.hp = found.maxHp = found.baseHp;
             found.recalc();
+            // Раса зафиксирована при появлении события; для старых сейвов без
+            // неё подбираем ту же самую подходящую расу.
+            int raceId = eventResult_.replacementRace;
+            if (raceId < 0 || raceId >= kRaceCount)
+                raceId = static_cast<int>(preferredRaceFor(found.role, found.stance));
+            setHeroRace(found, raceId);
+            found.hp = found.maxHp;  // найденный герой приходит полным
             party_.heroes[c.param] = found;
             if (c.param < static_cast<int>(squad_.size())) squad_[c.param] = found.role;
             if (c.param < static_cast<int>(died_.size())) died_[c.param] = false;
-            say(fmt("Событие: %s занял место %s.", found.name.c_str(), oldName.c_str()));
+            say(fmt("Событие: %s (%s) занял место %s.", found.name.c_str(), raceInfo(found.race).name,
+                    oldName.c_str()));
             break;
         }
 
@@ -845,7 +857,7 @@ void Run::save(std::ostream& os) const {
         os << ' ' << c.id << ' ' << c.param << ' ' << std::quoted(c.name) << ' ' << std::quoted(c.desc);
     os << "\neventResult " << static_cast<int>(eventResult_.kind) << ' ' << std::quoted(eventResult_.title) << ' '
        << std::quoted(eventResult_.story) << ' ' << eventResult_.replacementRole << ' '
-       << std::quoted(eventResult_.replacementName) << '\n';
+       << std::quoted(eventResult_.replacementName) << ' ' << eventResult_.replacementRace << '\n';
     os << "combat " << (combat_ ? 1 : 0) << '\n';
     if (combat_) combat_->save(os);
 }
@@ -962,10 +974,14 @@ std::unique_ptr<Run> Run::restore(std::istream& is) {
         std::istringstream es(eventTail);
         int rr = -1;
         std::string rn;
-        if ((es >> rr >> std::quoted(rn)) &&
-            (rr < 0 || rr <= static_cast<int>(Role::Crossbowman))) {
-            r->eventResult_.replacementRole = rr;
-            r->eventResult_.replacementName = rn;
+        if (es >> rr >> std::quoted(rn)) {
+            if (rr >= 0 && rr <= static_cast<int>(Role::Crossbowman)) {
+                r->eventResult_.replacementRole = rr;
+                r->eventResult_.replacementName = rn;
+            }
+            int race = -1;
+            if ((es >> race) && race >= 0 && race < kRaceCount)
+                r->eventResult_.replacementRace = race;
         }
     }
 
