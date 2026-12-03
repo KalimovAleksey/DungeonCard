@@ -86,6 +86,7 @@ private:
     // --- забег: seed, боссы, этажи, рука карт (Game.cpp)
     void rollRun();                 // новый забег: seed и три предложенных босса
     void resetForNewRun(uint32_t seed = 0);
+    void startNewGame();            // сброс старого сейва и переход к выбору отряда
     void nextFloor();
     void newGame(uint32_t seed);
     void refill(Slot& s);
@@ -101,12 +102,22 @@ private:
     void saveProfile() const;
     void refreshRoster();           // герои с учётом улучшений Наследия
     void recordRunResult();         // итог забега -> артефакты и достижения
+    // --- сохранение забега (run.sav) ---
+    bool hasRunSave() const;
+    void deleteRunSave();
+    bool canSaveRun() const;       // есть что сохранять (строительство/поход/между этажами)
+    bool saveRun();                // атомарная запись run.sav
+    bool loadRun();                // false: файл повреждён/несовместим, не удаляем его
+    void autosave(float dt);
+    void syncArtifactsFromRun(bool countEarned = false);
     void updateAchievements();
     void updateLegacy();
     void updateGuide();
     void drawAchievements();
     void drawLegacy();
     void drawGuide();
+    void updateResult();
+    int resultRewardRows() const;
     void drawResult();
     void drawArtifact(float cx, float cy, float radius) const;
 
@@ -252,6 +263,13 @@ private:
     Settings settings_;
     Profile profile_;                    // постоянные данные: артефакты, достижения, Наследие
     std::string profilePath_ = "profile.sav";
+    std::string runPath_ = "run.sav";
+    std::string menuMsg_;                // сообщение главного меню (например, о битом сейве)
+    bool menuMsgBad_ = false;            // сообщение об ошибке, а не просто подсказка
+    float autoSaveTimer_ = 0.f;
+    bool runActive_ = false;             // есть незавершённый забег, который нужно сохранять
+    Screen saveScreen_ = Screen::Select; // последний экран активного забега (для сейва из меню)
+    bool newGameFromMenu_ = false;       // подтверждение новой игры открыто из меню
     RunReward lastReward_;               // награда за последний забег (для экрана итога)
     bool runRecorded_ = false;
     std::string legacyMsg_;

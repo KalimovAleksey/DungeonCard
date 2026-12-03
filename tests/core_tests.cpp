@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <set>
+#include <sstream>
 #include "core/Assets.h"
 #include "core/ConsoleUtf8.h"
 #include "core/Run.h"
@@ -838,15 +839,24 @@ int main() {
                 CHECK(ev[2].hits[0].amount == 1);               // 10% ауры от 15 урона
             }
         }
-        {   // воин: удар -> провокация
+        {   // воин: удар -> щит 5+ЗАЩ/3 -> провокация
             Hero w = tough("Воин", Role::Warrior, 8);
             w.baseSpd = w.spd = 9;
-            auto ev = firstStep({w});
-            CHECK(ev.size() >= 2);
-            if (ev.size() >= 2) {
+            Rng rr(1);
+            Party p;
+            p.heroes = {w};
+            Combat cb(p, {dummyEnemy()}, rr);
+            std::vector<std::string> lg;
+            cb.step(lg);
+            const auto& ev = cb.events();
+            CHECK(ev.size() >= 3);
+            if (ev.size() >= 3) {
                 CHECK(!ev[0].hits.empty() && !ev[0].hits[0].heal);
-                CHECK(ev[1].kind == CombatAction::Shout && ev[1].text == "Провокация!");
+                CHECK(ev[1].kind == CombatAction::Effect && !ev[1].hits.empty());
+                CHECK(ev[1].hits[0].amount == 5 + w.def / 3);
+                CHECK(ev[2].kind == CombatAction::Shout && ev[2].text == "Провокация!");
             }
+            CHECK(cb.shieldOf(0) == 5 + w.def / 3);  // щит уже поднят и готов поглощать урон
         }
         {   // друид: удар -> усиленное цепное лечение
             Hero d = tough("Друид", Role::Druid, 4);
@@ -1216,7 +1226,8 @@ int main() {
         auto healed = [](const std::vector<CombatAction>& ev, int idx) {
             for (const auto& a : ev)
                 for (const auto& h : a.hits)
-                    if (a.kind == CombatAction::Effect && h.heal && h.targetHero && h.idx == idx) return true;
+                    if (a.kind == CombatAction::Effect && h.heal && !h.shield && h.targetHero && h.idx == idx)
+                        return true;
             return false;
         };
         const auto with = collect(true);
@@ -1387,7 +1398,10 @@ int main() {
     {
         CHECK(achievements().size() == 27);  // 8 боссов + 8 карточек + 7 вариантов + 4 особых
         std::set<int> ids;
-        for (auto& a : achievements()) { ids.insert(a.id); CHECK(a.reward == kAchievementArtifacts && !a.name.empty() && !a.desc.empty()); }
+        for (auto& a : achievements()) {
+            ids.insert(a.id);
+            CHECK(a.reward >= 2 && a.reward <= 8 && !a.name.empty() && !a.desc.empty());
+        }
         CHECK(ids.size() == 27);
         CHECK(ids.count(105) && ids.count(107) && ids.count(109));
         CHECK(ids.count(111) && ids.count(112) && ids.count(113) && ids.count(114));
@@ -1402,7 +1416,7 @@ int main() {
         RunReward r = p.recordRun(summary);
         CHECK(r.bossArtifacts == kBossArtifacts);
         CHECK(r.newAchievements.size() == 6);                       // босс + 4 героя + «без потерь»
-        CHECK(r.achievementArtifacts == 6 * kAchievementArtifacts);
+        CHECK(r.achievementArtifacts == 4 + 4 * 2 + 6);  // босс + четыре базовых героя + «без потерь»
         CHECK(p.artifacts == 2 + 18 && p.artifactsEarned == 20 && p.unlockedCount() == 6);
         CHECK(p.isUnlocked(BossArchmage) && p.isUnlocked(100 + static_cast<int>(Role::Mage)) && p.isUnlocked(200));
         CHECK(!p.isUnlocked(201));
@@ -1423,7 +1437,7 @@ int main() {
         RunReward lr = p.recordRun(last);
         CHECK(lr.newAchievements.size() == 2);                      // дракон + «последний герой»
         CHECK(p.isUnlocked(BossDragon) && p.isUnlocked(201));
-        CHECK(lr.total() == kBossArtifacts + 2 * kAchievementArtifacts);
+        CHECK(lr.total() == kBossArtifacts + 4 + 8);  // дракон + «последний герой»
 
         // потеря воскрешённого героя тоже мешает достижению «без потерь»
         Profile q;
@@ -1476,6 +1490,7 @@ int main() {
         CHECK(std::find(fr3.newAchievements.begin(), fr3.newAchievements.end(), 203) != fr3.newAchievements.end());
 
         // артефакты постоянны: сохраняются и читаются из файла
+        p.unlockedVariants.insert(static_cast<int>(Role::Druid));
         p.meta.level[UpGreed] = 2;
         const std::string path = "core_tests_profile.tmp";
         CHECK(p.saveFile(path));
@@ -1484,7 +1499,70 @@ int main() {
         CHECK(loaded.artifacts == p.artifacts && loaded.artifactsEarned == p.artifactsEarned);
         CHECK(loaded.unlocked == p.unlocked && loaded.meta.level == p.meta.level);
         CHECK(loaded.runs == p.runs && loaded.wins == p.wins && loaded.bossWins == p.bossWins && loaded.heroWins == p.heroWins);
+        CHECK(loaded.unlockedVariants == p.unlockedVariants);
         CHECK(Profile::loadFile("нет_такого_файла.tmp").artifacts == 0);
+
+        // Сценарий перезапуска: два этажа, трата в «Наследии», повторное
+        // сохранение поверх уже существующего файла (так игра пишет всегда).
+        {
+            Profile disk;
+            RunSummary first;
+            first.victory = true;
+            first.bossId = BossSlime;
+            first.floor = 1;
+            first.squad = {Role::Warrior, Role::Mage, Role::Cleric, Role::Rogue};
+            first.aliveAtEnd = 4;
+            disk.recordFloorClear(first);
+            RunSummary second = first;
+            second.bossId = BossKnight;
+            second.floor = 2;
+            disk.recordFloorClear(second);
+            disk.artifacts += 50;  // условно: накоплено в событиях и наградах
+            CHECK(disk.buyUpgrade(UpVitality));  // покупка в «Наследии»
+            const std::string rpath = "core_tests_profile_restart.tmp";
+            CHECK(disk.saveFile(rpath));
+            Profile reopened = Profile::loadFile(rpath);
+            CHECK(reopened.artifacts == disk.artifacts);
+            CHECK(reopened.artifactsEarned == disk.artifactsEarned);
+            CHECK(reopened.meta.level == disk.meta.level);
+            CHECK(reopened.unlocked == disk.unlocked);
+            CHECK(reopened.unlockedVariants == disk.unlockedVariants);
+            // Вторая запись поверх существующего файла не должна терять прогресс.
+            disk.artifacts += 3;
+            CHECK(disk.saveFile(rpath));
+            reopened = Profile::loadFile(rpath);
+            CHECK(reopened.artifacts == disk.artifacts);
+            CHECK(reopened.meta.level == disk.meta.level);
+            std::remove(rpath.c_str());
+        }
+
+        // Подклассы: базовые формы бесплатны, варианты открываются за артефакты.
+        Profile vp;
+        CHECK(vp.isVariantUnlocked(Role::Warrior) && vp.isVariantUnlocked(Role::Monk));
+        CHECK(!vp.isVariantUnlocked(Role::Paladin) && !vp.isVariantUnlocked(Role::Crossbowman));
+        CHECK(!vp.buyVariant(Role::Paladin));                       // нет артефактов
+        vp.artifacts = kVariantUnlockCost;
+        CHECK(vp.buyVariant(Role::Paladin));
+        CHECK(vp.artifacts == 0 && vp.isVariantUnlocked(Role::Paladin));
+        CHECK(!vp.buyVariant(Role::Paladin));                       // повторно не покупается
+        const std::string vpath = "core_tests_variants.tmp";
+        CHECK(vp.saveFile(vpath));
+        Profile vloaded = Profile::loadFile(vpath);
+        std::remove(vpath.c_str());
+        CHECK(vloaded.isVariantUnlocked(Role::Paladin));
+        CHECK(!vloaded.isVariantUnlocked(Role::Druid));
+
+        // Старый профиль v1 открывал все варианты; новый v2 — только базовые формы.
+        Profile legacy = Profile::parse("dc_profile 1\nartifacts 5\n");
+        for (int role = 0; role <= static_cast<int>(Role::Crossbowman); ++role)
+            CHECK(legacy.isVariantUnlocked(static_cast<Role>(role)));
+        Profile fresh = Profile::parse("dc_profile 2\nartifacts 5\n");
+        CHECK(!fresh.isVariantUnlocked(Role::Paladin) && fresh.isVariantUnlocked(Role::Warrior));
+        Profile headerless = Profile::parse("artifacts 5\n");
+        CHECK(headerless.isVariantUnlocked(Role::Paladin));         // файл без версии считаем старым
+        // Пустой профиль не должен показывать «уже был 1 забег».
+        Profile stray = Profile::parse("dc_profile 2\nartifacts 0\nearned 0\nruns 1\n");
+        CHECK(stray.runs == 0 && stray.wins == 0 && stray.artifacts == 0);
 
         // мусор и «подкрученные» значения не ломают профиль
         Profile bad = Profile::parse("artifacts -5\nmeta 99 99 99 99 99 99 99 99 99 99 99\nunlocked 7 999 -3\nмусор\n");
@@ -1590,7 +1668,7 @@ int main() {
     // -------------------------------------- события: NPC, варианты, одноразовость
     {
         const char* titles[7] = {"Потерявшийся герой", "Кровавый алтарь", "Скелеты героев",
-                                 "Сундук-мимик", "Говорящий ворон", "Проклятая книга", "Повар из монстров"};
+                                 "Сундук-мимик", "Говорящий ворон", "Проклятая книга", "Странный суп"};
         std::set<std::string> seen;
         for (int seed = 1; seed <= 400 && seen.size() < 7; ++seed) {
             Dungeon d;
@@ -1604,9 +1682,16 @@ int main() {
             CHECK(r.phase() == RunPhase::EventChoice);
             CHECK(r.eventChoices().size() >= 2);
             CHECK(!r.eventResult().title.empty() && !r.eventResult().story.empty());
+            if (r.eventResult().kind == EventKind::LostHero) {
+                CHECK(r.eventResult().replacementRole >= 0);
+                CHECK(!r.eventResult().replacementName.empty());
+            }
             for (const EventChoice& choice : r.eventChoices()) {
                 CHECK(choice.id >= 1);
                 CHECK(!choice.name.empty() && !choice.desc.empty());
+                // Игрок заранее видит, кто именно займёт место героя.
+                if (r.eventResult().kind == EventKind::LostHero && choice.param >= 0)
+                    CHECK(choice.name.find(r.eventResult().replacementName) != std::string::npos);
             }
             const bool raven = r.eventResult().title == "Говорящий ворон";
             seen.insert(r.eventResult().title);
@@ -1624,6 +1709,37 @@ int main() {
         CHECK(seen.size() == 7);
         for (const char* title : titles) CHECK(seen.count(title) == 1);
     }
+    {   // «Потерявшийся герой»: предсказанная замена переживает сохранение
+        bool foundSeed = false;
+        for (int seed = 1; seed <= 400 && !foundSeed; ++seed) {
+            Dungeon d;
+            d.place(card(RoomType::Event, 1, doorBit(West)), {s.x + 1, s.y});
+            std::vector<Hero> squad = {makeHero("Воин", Role::Warrior, 40, 8, 3, 4),
+                                       makeHero("Маг", Role::Mage, 26, 11, 1, 5),
+                                       makeHero("Жрица", Role::Cleric, 30, 5, 2, 3),
+                                       makeHero("Вор", Role::Rogue, 28, 9, 2, 7)};
+            Run r(d, seed, squad);
+            if (!r.move(East) || r.eventResult().kind != EventKind::LostHero) continue;
+            foundSeed = true;
+            const int role = r.eventResult().replacementRole;
+            const std::string name = r.eventResult().replacementName;
+            CHECK(role >= 0 && !name.empty());
+
+            std::ostringstream os;
+            r.save(os);
+            std::istringstream is(os.str());
+            std::unique_ptr<Run> rr = Run::restore(is);
+            CHECK(rr != nullptr);
+            if (!rr) break;
+            CHECK(rr->eventResult().replacementRole == role);
+            CHECK(rr->eventResult().replacementName == name);
+            CHECK(rr->takeEventChoice(0));
+            const Hero& hero = rr->party().heroes[0];
+            CHECK(static_cast<int>(hero.role) == role);
+            CHECK(hero.name == name);
+        }
+        CHECK(foundSeed);
+    }
     {   // отрицательные свойства вещей из событий влияют на характеристики
         Hero h = makeHero("Воин", Role::Warrior, 40, 8, 3, 4);
         Item w = gear(ItemKind::Weapon, 3, 6);
@@ -1640,6 +1756,78 @@ int main() {
         h.armor = a;
         h.recalc();
         CHECK(h.def == 3 + 3 - 2);
+    }
+
+    // --------------------------- сохранение забега: отряд, подземелье и бой
+    {
+        Dungeon d;
+        const Vec2i st = d.startPos();
+        d.place(card(RoomType::Combat, 1, doorBit(West)), {st.x + 1, st.y});
+        std::vector<Hero> squad = {makeHero("Воин", Role::Warrior, 40, 8, 3, 4),
+                                   makeHero("Маг", Role::Mage, 26, 11, 1, 5),
+                                   makeHero("Жрица", Role::Cleric, 30, 5, 2, 3),
+                                   makeHero("Вор", Role::Rogue, 28, 9, 2, 7)};
+        RunOptions opt;
+        opt.artifacts = 7;
+        Run r(d, 99, squad, opt);
+        CHECK(r.move(East));
+        CHECK(r.phase() == RunPhase::Fighting && r.combat() != nullptr);
+        const int enemyHp = r.combat()->enemies().front().hp;
+
+        std::ostringstream os;
+        r.save(os);
+        std::istringstream is(os.str());
+        std::unique_ptr<Run> rr = Run::restore(is);
+        CHECK(rr != nullptr);
+        if (rr) {
+            CHECK(rr->floor() == r.floor() && rr->phase() == r.phase());
+            CHECK(rr->artifacts() == 7 && rr->fightId() == r.fightId());
+            CHECK(rr->partyPos().x == r.partyPos().x && rr->partyPos().y == r.partyPos().y);
+            CHECK(rr->party().heroes.size() == r.party().heroes.size());
+            CHECK(rr->party().heroes[0].role == Role::Warrior && rr->party().heroes[0].hp == r.party().heroes[0].hp);
+            CHECK(rr->combat() != nullptr && rr->combat()->enemies().front().hp == enemyHp);
+            CHECK(rr->dungeon().hasBoss() == r.dungeon().hasBoss());
+        }
+
+        // Бой отдельно: временные events_ не должны переживать загрузку.
+        Rng crng(5);
+        Party cp;
+        cp.heroes = squad;
+        Enemy e;
+        e.name = "Мишень"; e.maxHp = e.hp = 100000; e.atk = 20; e.def = 0; e.spd = 1;
+        Combat cb(cp, {e}, crng);
+        std::vector<std::string> log;
+        cb.step(log);
+        std::ostringstream cos;
+        cb.save(cos);
+        std::istringstream cis(cos.str());
+        std::unique_ptr<Combat> cr = Combat::restore(cp, crng, cis);
+        CHECK(cr != nullptr);
+        if (cr) {
+            CHECK(cr->round() == cb.round());
+            CHECK(cr->enemies().size() == cb.enemies().size());
+            CHECK(cr->enemies().front().hp == cb.enemies().front().hp);
+            CHECK(cr->events().empty());  // это временные данные интерфейса
+        }
+
+        // Щит Воина тоже должен переживать загрузку середины боя.
+        {
+            Rng srng(11);
+            Party sp;
+            sp.heroes = {makeHero("Воин", Role::Warrior, 60, 8, 3, 9)};  // бьёт раньше врага
+            Enemy se;
+            se.name = "Мишень"; se.maxHp = se.hp = 100000; se.atk = 1; se.def = 0; se.spd = 1;
+            Combat scb(sp, {se}, srng);
+            std::vector<std::string> slg;
+            scb.step(slg);                       // удар, затем щит 5 + ЗАЩ/3
+            const int shield = scb.shieldOf(0);
+            CHECK(shield == 5 + sp.heroes[0].def / 3);
+            std::ostringstream sos;
+            scb.save(sos);
+            std::istringstream sis(sos.str());
+            std::unique_ptr<Combat> restored = Combat::restore(sp, srng, sis);
+            CHECK(restored != nullptr && restored->shieldOf(0) == shield);
+        }
     }
 
     // --------------------------------------------------- колода и боссы

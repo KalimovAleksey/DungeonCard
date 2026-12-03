@@ -1,6 +1,8 @@
 #pragma once
 #include <functional>
+#include <istream>
 #include <map>
+#include <ostream>
 #include <set>
 #include <vector>
 #include "Card.h"
@@ -59,6 +61,10 @@ public:
 
     // Кратчайший путь (без стартовой клетки) до ближайшей комнаты, подходящей под pred.
     std::vector<Vec2i> pathToNearest(Vec2i from, const Pred& target, const Pred& passable = nullptr) const;
+
+    // --- сохранение забега ---
+    void save(std::ostream& os) const;
+    static bool load(std::istream& is, Dungeon& out);  // false: повреждённые данные
 
 private:
     void recomputeReach();

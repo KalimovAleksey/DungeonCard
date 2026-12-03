@@ -10,7 +10,8 @@
 namespace dc {
 
 constexpr int kBossArtifacts = 2;         // артефактов за победу над боссом
-constexpr int kAchievementArtifacts = 3;  // артефактов за каждое достижение
+constexpr int kVariantUnlockCost = 6;     // цена открытия альтернативного подкласса
+constexpr int kProfileVersion = 2;        // dc_profile 2: добавлены открытые варианты
 
 // Достижения. id: 0..7 - победа над боссом (id босса), 100+роль - победа с героем в отряде,
 // 200 - победа без потерь, 201 - победа, когда выжил один герой.
@@ -19,7 +20,7 @@ struct Achievement {
     std::string group;
     std::string name;
     std::string desc;
-    int reward = kAchievementArtifacts;
+    int reward = 2;  // награда зависит от сложности и задаётся в таблице достижений
 };
 const std::vector<Achievement>& achievements();
 
@@ -53,6 +54,7 @@ public:
     std::array<int, 4> floorWins{};     // победы над боссом на этаже 1..3 (индекс = этаж)
     int flawlessWins = 0, lastStandWins = 0;
     std::set<int> unlocked;
+    std::set<int> unlockedVariants;  // роли альтернативных подклассов (Role)
     Meta meta;
 
     RunReward recordRun(const RunSummary& s);
@@ -60,6 +62,10 @@ public:
     bool isUnlocked(int achievementId) const { return unlocked.count(achievementId) > 0; }
     int unlockedCount() const { return static_cast<int>(unlocked.size()); }
     bool buyUpgrade(int upgrade);
+    // Альтернативные подклассы: базовые формы бесплатны, варианты открываются за артефакты.
+    bool isVariantUnlocked(Role r) const { return !isLockedVariant(r) || unlockedVariants.count(static_cast<int>(r)) > 0; }
+    bool buyVariant(Role r);
+    int unlockedVariantCount() const { return static_cast<int>(unlockedVariants.size()); }
 
     std::string serialize() const;
     static Profile parse(const std::string& text);

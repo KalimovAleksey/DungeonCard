@@ -72,10 +72,6 @@ void Game::updateRestChoice() {
                 ok = run_->restReviveFree(heroIdx);
             } else if (way == 2) {
                 ok = run_->restReviveArtifact(heroIdx);
-                if (ok) {
-                    profile_.artifacts = run_->artifacts();
-                    saveProfile();
-                }
             } else {
                 ok = run_->restRevive(heroIdx);
             }

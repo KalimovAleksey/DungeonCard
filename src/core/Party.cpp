@@ -1,5 +1,6 @@
 #include "Party.h"
 #include <algorithm>
+#include <iomanip>
 #include "Util.h"
 
 namespace dc {
@@ -206,6 +207,33 @@ void setHeroVariant(Hero& h, int id) {
     if (isArcherFamily(h.role))       { switchPair(Role::Archer,    Role::Crossbowman,"Лучник",  "Арбалетчик"); return; }
     if (isBerserkerFamily(h.role))    { switchPair(Role::Berserker, Role::Warlord,    "Берсерк", "Полководец"); return; }
     if (isBardFamily(h.role))         { switchPair(Role::Bard,      Role::Seidmard,   "Бард",    "Сейдмард");   return; }
+}
+
+Role variantRole(Role cardRole, int id) {
+    if (cardRole == Role::Monk) return Role::Monk;  // стойки бесплатны
+    switch (cardRole) {
+        case Role::Warrior: case Role::Paladin:     return id == 1 ? Role::Paladin : Role::Warrior;
+        case Role::Mage: case Role::Puppeteer:      return id == 1 ? Role::Puppeteer : Role::Mage;
+        case Role::Cleric: case Role::Druid:        return id == 1 ? Role::Druid : Role::Cleric;
+        case Role::Rogue: case Role::Assassin:      return id == 1 ? Role::Assassin : Role::Rogue;
+        case Role::Archer: case Role::Crossbowman:  return id == 1 ? Role::Crossbowman : Role::Archer;
+        case Role::Berserker: case Role::Warlord:   return id == 1 ? Role::Warlord : Role::Berserker;
+        case Role::Bard: case Role::Seidmard:       return id == 1 ? Role::Seidmard : Role::Bard;
+        default: return cardRole;
+    }
+}
+
+bool isLockedVariant(Role r) {
+    switch (r) {
+        case Role::Paladin:
+        case Role::Druid:
+        case Role::Puppeteer:
+        case Role::Assassin:
+        case Role::Warlord:
+        case Role::Seidmard:
+        case Role::Crossbowman: return true;
+        default: return false;
+    }
 }
 
 const char* itemKindName(ItemKind k) {
@@ -540,6 +568,99 @@ bool Party::usePotion(int bagIndex, int heroIndex) {
     if (bag[bagIndex].kind != ItemKind::Potion || !h.alive() || h.hp >= h.maxHp) return false;
     h.hp = std::min(h.maxHp, h.hp + bag[bagIndex].power);
     bag.erase(bag.begin() + bagIndex);
+    return true;
+}
+
+// ------------------------------------------------- сохранение отряда и вещей
+
+void saveItem(std::ostream& os, const Item& it) {
+    os << std::quoted(it.name) << ' ' << static_cast<int>(it.kind) << ' ' << it.tier << ' ' << it.power << ' '
+       << static_cast<int>(it.relic) << ' ' << it.eventPenaltyAtk << ' ' << it.eventPenaltyDef;
+}
+
+bool loadItem(std::istream& is, Item& it) {
+    int kind = 0, relic = 0;
+    Item v;
+    if (!(is >> std::quoted(v.name) >> kind >> v.tier >> v.power >> relic >> v.eventPenaltyAtk >> v.eventPenaltyDef))
+        return false;
+    if (kind < static_cast<int>(ItemKind::Weapon) || kind > static_cast<int>(ItemKind::Potion)) return false;
+    if (relic < static_cast<int>(RelicEffect::Vitality) || relic > static_cast<int>(RelicEffect::Vampire)) return false;
+    if (v.tier < 1 || v.tier > 4) return false;
+    v.kind = static_cast<ItemKind>(kind);
+    v.relic = static_cast<RelicEffect>(relic);
+    it = std::move(v);
+    return true;
+}
+
+namespace {
+
+void saveOptItem(std::ostream& os, const std::optional<Item>& o) {
+    os << ' ' << (o ? 1 : 0);
+    if (o) { os << ' '; saveItem(os, *o); }
+}
+
+bool loadOptItem(std::istream& is, std::optional<Item>& o) {
+    int has = 0;
+    if (!(is >> has)) return false;
+    if (!has) { o.reset(); return true; }
+    Item it;
+    if (!loadItem(is, it)) return false;
+    o = std::move(it);
+    return true;
+}
+
+}  // namespace
+
+void saveParty(std::ostream& os, const Party& p) {
+    os << "P " << p.heroes.size() << ' ' << p.bag.size() << ' ' << p.coins << '\n';
+    for (const Hero& h : p.heroes) {
+        os << std::quoted(h.name) << ' ' << static_cast<int>(h.role) << ' ' << static_cast<int>(h.stance) << ' '
+           << static_cast<int>(h.race) << ' ' << h.hp << ' ' << h.maxHp << ' ' << h.atk << ' ' << h.def << ' '
+           << h.spd << ' ' << h.critPct << ' ' << h.lifestealPct << ' ' << h.baseHp << ' ' << h.baseAtk << ' '
+           << h.baseDef << ' ' << h.baseSpd << ' ' << h.metaCritPct << ' ' << h.buffAtk << ' ' << h.buffDef
+           << ' ' << h.buffAtkCombat << ' ' << (h.away ? 1 : 0);
+        saveOptItem(os, h.weapon);
+        saveOptItem(os, h.armor);
+        saveOptItem(os, h.relic);
+        os << '\n';
+    }
+    for (const Item& it : p.bag) { saveItem(os, it); os << '\n'; }
+}
+
+bool loadParty(std::istream& is, Party& p) {
+    std::string tag;
+    size_t heroCount = 0, bagCount = 0;
+    int coins = 0;
+    if (!(is >> tag) || tag != "P" || !(is >> heroCount >> bagCount >> coins)) return false;
+    if (heroCount > 32 || bagCount > 512) return false;
+
+    Party v;
+    v.heroes.clear();
+    v.bag.clear();
+    v.coins = std::max(0, coins);
+    for (size_t i = 0; i < heroCount; ++i) {
+        Hero h;
+        int role = 0, stance = 0, race = 0, away = 0;
+        if (!(is >> std::quoted(h.name) >> role >> stance >> race >> h.hp >> h.maxHp >> h.atk >> h.def >> h.spd >>
+              h.critPct >> h.lifestealPct >> h.baseHp >> h.baseAtk >> h.baseDef >> h.baseSpd >> h.metaCritPct >>
+              h.buffAtk >> h.buffDef >> h.buffAtkCombat >> away))
+            return false;
+        if (role < 0 || role > static_cast<int>(Role::Crossbowman)) return false;
+        if (stance < 0 || stance > static_cast<int>(Stance::Earth)) return false;
+        if (race < 0 || race > static_cast<int>(Race::None)) return false;
+        h.role = static_cast<Role>(role);
+        h.stance = static_cast<Stance>(stance);
+        h.race = static_cast<Race>(race);
+        h.away = away != 0;
+        if (!loadOptItem(is, h.weapon) || !loadOptItem(is, h.armor) || !loadOptItem(is, h.relic)) return false;
+        v.heroes.push_back(std::move(h));
+    }
+    for (size_t i = 0; i < bagCount; ++i) {
+        Item it;
+        if (!loadItem(is, it)) return false;
+        v.bag.push_back(std::move(it));
+    }
+    p = std::move(v);
     return true;
 }
 

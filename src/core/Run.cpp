@@ -1,4 +1,6 @@
 #include "Run.h"
+#include <iomanip>
+#include <sstream>
 #include "Util.h"
 
 namespace dc {
@@ -195,14 +197,31 @@ void Run::makeEventChoices() {
     const std::vector<int> alive = livingIndexes(party_);
 
     switch (kind) {
-        case EventKind::LostHero:
+        case EventKind::LostHero: {
             eventResult_.title = "Потерявшийся герой";
-            eventResult_.story = "У тропы сидит воин, отставший от своей группы. Он готов занять место любого из ваших.";
+            // Замену выбираем сразу: игрок должен видеть, кто именно придёт,
+            // а не узнавать это только после нажатия кнопки.
+            const std::vector<Hero> roster = heroRoster();
+            Hero found = roster[rng_.range(0, static_cast<int>(roster.size()) - 1)];
+            found.name = "Найденный " + found.name;
+            found.baseHp += (floor_ - 1) * 4;
+            found.baseAtk += (floor_ - 1);
+            found.baseDef += (floor_ - 1) / 2;
+            found.hp = found.maxHp = found.baseHp;
+            found.recalc();
+            eventResult_.replacementRole = static_cast<int>(found.role);
+            eventResult_.replacementName = found.name;
+            const std::string forecast = fmt("%s: %d ЗДР, %d АТК, %d ЗАЩ", found.name.c_str(), found.maxHp,
+                                             found.atk, found.def);
+            eventResult_.story =
+                "У тропы сидит воин, отставший от своей группы. Он готов занять место любого из ваших.";
             for (int idx : alive)
-                add(idx, "Заменить: " + party_.heroes[idx].name, "Найденный герой возьмёт его вещи и баффы.");
+                add(idx, "Заменить " + party_.heroes[idx].name + " на " + found.name,
+                    "Новый герой: " + forecast + ". Вещи и баффы перейдут к нему.");
             if (alive.size() < 2) add(-1, "Оставить отряд", "Никого не менять.");
             add(-1, "Отказаться", "Пройти мимо, не меняя состав.");
             break;
+        }
 
         case EventKind::BloodyAltar:
             eventResult_.title = "Кровавый алтарь";
@@ -243,20 +262,16 @@ void Run::makeEventChoices() {
             add(2, "Закрыть и уйти", "Ничего не менять.");
             break;
 
-        case EventKind::MonsterChef: {
-            eventResult_.title = "Повар из монстров";
-            eventResult_.story = "Повар помешивает похлёбку: «Вы слишком целы! Я обижусь!»";
-            const int totalMax = party_.totalMaxHp();
-            const int hpPct = totalMax > 0 ? party_.totalHp() * 100 / totalMax : 100;
-            if (hpPct < 80) {
-                add(0, "Съесть похлёбку", "Все живые лечатся на 30% макс. ЗДР.");
-                add(1, "Отказаться", "Повар вздохнёт, но не тронет.");
-            } else {
-                add(0, "Попробовать всё равно", "Обиженный повар заденет всех: -8% ЗДР.");
-                add(1, "Похвалить повара", "Спокойно уйти, ничего не теряя.");
-            }
+        case EventKind::MonsterChef:
+            eventResult_.title = "Странный суп";
+            eventResult_.story =
+                "У костра сидит дворф. Рядом эльфийка, человек и полурослик варят странный суп "
+                "в большом щите. Дворф протягивает вам ложку.";
+            add(0, "Попробовать странный суп",
+                "40% - лечение 20% макс. ЗДР, 20% - +3 к макс. ЗДР, "
+                "25% - лёгкое отравление, 15% - тяжёлое. Отравление не смертельно.");
+            add(1, "Пройти мимо", "Не рисковать и не пробовать варево.");
             break;
-        }
     }
 }
 
@@ -287,8 +302,21 @@ bool Run::takeEventChoice(int choiceIdx) {
             }
             const std::string oldName = party_.heroes[c.param].name;
             const std::vector<Hero> roster = heroRoster();
-            Hero found = roster[rng_.range(0, static_cast<int>(roster.size()) - 1)];
-            found.name = "Найденный " + found.name;
+            Hero found;
+            bool haveFound = false;
+            // Замена уже показана игроку при появлении события - берём ровно её.
+            if (eventResult_.replacementRole >= 0) {
+                for (const Hero& candidate : roster) {
+                    if (static_cast<int>(candidate.role) == eventResult_.replacementRole) {
+                        found = candidate;
+                        haveFound = true;
+                        break;
+                    }
+                }
+            }
+            if (!haveFound) found = roster[rng_.range(0, static_cast<int>(roster.size()) - 1)];
+            found.name = eventResult_.replacementName.empty() ? "Найденный " + found.name
+                                                              : eventResult_.replacementName;
             found.baseHp += (floor_ - 1) * 4;
             found.baseAtk += (floor_ - 1);
             found.baseDef += (floor_ - 1) / 2;
@@ -379,24 +407,36 @@ bool Run::takeEventChoice(int choiceIdx) {
             }
             break;
 
-        case EventKind::MonsterChef: {
-            const int totalMax = party_.totalMaxHp();
-            const int hpPct = totalMax > 0 ? party_.totalHp() * 100 / totalMax : 100;
-            if (hpPct < 80) {
-                if (c.param == 0) {
-                    healAll(30);
-                    say("Событие: повар накормил отряд похлёбкой (+30% ЗДР).");
+        case EventKind::MonsterChef:
+            if (c.param != 0) {
+                say("Событие: отряд прошёл мимо странного супа.");
+                break;
+            }
+            {
+                const int roll = rng_.range(1, 100);
+                if (roll <= 40) {
+                    // 40%: сытный суп лечит на 20% максимального здоровья.
+                    healAll(20);
+                    say("Событие: суп оказался сытным - отряд лечится на 20% макс. ЗДР.");
+                } else if (roll <= 60) {
+                    // 20%: в супе что-то полезное - +3 к максимальному здоровью.
+                    for (Hero& h : party_.heroes)
+                        if (h.alive()) {
+                            h.baseHp += 3;
+                            h.recalc();
+                        }
+                    say("Событие: странный суп укрепил отряд: +3 к макс. ЗДР.");
+                } else if (roll <= 85) {
+                    // 25%: лёгкое отравление, не смертельное.
+                    hurtAll(20);
+                    say("Событие: суп слегка отравлен - отряд теряет 20% ЗДР (не смертельно).");
                 } else {
-                    say("Событие: повар ушёл готовить для себя.");
+                    // 15%: тяжёлое отравление, но до смерти не доводит.
+                    hurtAll(40);
+                    say("Событие: суп сильно отравлен - отряд теряет 40% ЗДР (не смертельно).");
                 }
-            } else if (c.param == 0) {
-                hurtAll(8);
-                say("Событие: повар обиделся и шлёпнул всех ложкой (-8% ЗДР).");
-            } else {
-                say("Событие: повар обрадовался похвале.");
             }
             break;
-        }
     }
 
     eventChoices_.clear();
@@ -764,5 +804,185 @@ bool Run::forgeUpgrade(int i) {
     party_.coins-=cost; party_.bag[i]=upgradeItem(old); say(fmt("Кузница: %s улучшен за %d монет.",old.name.c_str(),cost)); return true;
 }
 void Run::leaveForge() { if(phase_==RunPhase::ForgeChoice) phase_=RunPhase::Exploring; }
+
+// ------------------------------------------------------ сохранение забега
+
+void Run::save(std::ostream& os) const {
+    os << "R 2\n";
+    os << floor_ << ' ' << static_cast<int>(phase_) << ' ' << pos_.x << ' ' << pos_.y << '\n';
+    rng_.saveState(os);
+    os << '\n' << artifacts_ << ' ' << pendingTier_ << ' ' << pendingBoss_ << ' ' << fightBoss_ << ' ' << fightId_
+       << ' ' << (newLoot_ ? 1 : 0) << ' ' << (bossRewardClaimed_ ? 1 : 0) << ' ' << (bossRewardedRecorded_ ? 1 : 0)
+       << ' ' << pendingPlacementBonus_ << ' ' << (freeReviveUsed_ ? 1 : 0) << ' ' << cleared_ << '\n';
+    os << "squad " << squad_.size();
+    for (Role r : squad_) os << ' ' << static_cast<int>(r);
+    os << "\ndied " << died_.size();
+    for (bool d : died_) os << ' ' << (d ? 1 : 0);
+    os << "\nmeta";
+    for (int v : meta_.level) os << ' ' << v;
+    os << '\n';
+    saveParty(os, party_);
+
+    os << "dungeon\n";
+    dungeon_.save(os);
+    os << "\nstocks " << stocks_.size();
+    for (const auto& kv : stocks_) {
+        os << ' ' << kv.first.x << ' ' << kv.first.y << ' ' << kv.second.size();
+        for (const ShopOffer& o : kv.second) {
+            os << ' ';
+            saveItem(os, o.item);
+            os << ' ' << o.price << ' ' << (o.sold ? 1 : 0);
+        }
+    }
+    os << "\nlog " << log_.size();
+    for (const std::string& s : log_) os << ' ' << std::quoted(s);
+    os << "\nloot " << loot_.size();
+    for (const Item& it : loot_) { os << ' '; saveItem(os, it); }
+    os << "\nbossReward " << bossReward_.size();
+    for (const Item& it : bossReward_) { os << ' '; saveItem(os, it); }
+    os << "\nevents " << eventChoices_.size();
+    for (const EventChoice& c : eventChoices_)
+        os << ' ' << c.id << ' ' << c.param << ' ' << std::quoted(c.name) << ' ' << std::quoted(c.desc);
+    os << "\neventResult " << static_cast<int>(eventResult_.kind) << ' ' << std::quoted(eventResult_.title) << ' '
+       << std::quoted(eventResult_.story) << ' ' << eventResult_.replacementRole << ' '
+       << std::quoted(eventResult_.replacementName) << '\n';
+    os << "combat " << (combat_ ? 1 : 0) << '\n';
+    if (combat_) combat_->save(os);
+}
+
+std::unique_ptr<Run> Run::restore(std::istream& is) {
+    std::string magic, tag;
+    int version = 0;
+    if (!(is >> magic >> version) || magic != "R" || version != 2) return nullptr;
+
+    std::unique_ptr<Run> r(new Run());
+    int phaseInt = 0;
+    if (!(is >> r->floor_ >> phaseInt >> r->pos_.x >> r->pos_.y)) return nullptr;
+    if (phaseInt < static_cast<int>(RunPhase::Exploring) || phaseInt > static_cast<int>(RunPhase::EventChoice))
+        return nullptr;
+    if (phaseInt == static_cast<int>(RunPhase::Victory) || phaseInt == static_cast<int>(RunPhase::Defeat))
+        return nullptr;  // завершённый забег не восстанавливаем: результат уже записан
+    r->phase_ = static_cast<RunPhase>(phaseInt);
+    if (r->floor_ < 1 || r->floor_ > 99) return nullptr;
+    if (!r->rng_.loadState(is)) return nullptr;
+
+    int newLoot = 0, claimed = 0, recorded = 0, freeRevive = 0;
+    if (!(is >> r->artifacts_ >> r->pendingTier_ >> r->pendingBoss_ >> r->fightBoss_ >> r->fightId_ >> newLoot >>
+          claimed >> recorded >> r->pendingPlacementBonus_ >> freeRevive >> r->cleared_))
+        return nullptr;
+    r->newLoot_ = newLoot != 0;
+    r->bossRewardClaimed_ = claimed != 0;
+    r->bossRewardedRecorded_ = recorded != 0;
+    r->freeReviveUsed_ = freeRevive != 0;
+
+    size_t squadCount = 0;
+    if (!(is >> tag) || tag != "squad" || !(is >> squadCount) || squadCount > 32) return nullptr;
+    r->squad_.clear();
+    for (size_t i = 0; i < squadCount; ++i) {
+        int role = 0;
+        if (!(is >> role) || role < 0 || role > static_cast<int>(Role::Crossbowman)) return nullptr;
+        r->squad_.push_back(static_cast<Role>(role));
+    }
+    size_t diedCount = 0;
+    if (!(is >> tag) || tag != "died" || !(is >> diedCount) || diedCount > 32) return nullptr;
+    r->died_.assign(diedCount, false);
+    for (size_t i = 0; i < diedCount; ++i) {
+        int d = 0;
+        if (!(is >> d)) return nullptr;
+        r->died_[i] = d != 0;
+    }
+    if (!(is >> tag) || tag != "meta") return nullptr;
+    for (int u = 0; u < kUpgradeCount; ++u) if (!(is >> r->meta_.level[u])) return nullptr;
+
+    if (!loadParty(is, r->party_)) return nullptr;
+
+    if (!(is >> tag) || tag != "dungeon" || !Dungeon::load(is, r->dungeon_)) return nullptr;
+
+    size_t stockCount = 0;
+    if (!(is >> tag) || tag != "stocks" || !(is >> stockCount) || stockCount > 9 * 7) return nullptr;
+    r->stocks_.clear();
+    for (size_t i = 0; i < stockCount; ++i) {
+        Vec2i p;
+        size_t n = 0;
+        if (!(is >> p.x >> p.y >> n) || n > 64) return nullptr;
+        std::vector<ShopOffer> offers;
+        for (size_t k = 0; k < n; ++k) {
+            ShopOffer o;
+            int sold = 0;
+            if (!loadItem(is, o.item) || !(is >> o.price >> sold)) return nullptr;
+            o.sold = sold != 0;
+            offers.push_back(std::move(o));
+        }
+        r->stocks_[p] = std::move(offers);
+    }
+
+    size_t logCount = 0;
+    if (!(is >> tag) || tag != "log" || !(is >> logCount) || logCount > 1000) return nullptr;
+    r->log_.clear();
+    for (size_t i = 0; i < logCount; ++i) {
+        std::string line;
+        if (!(is >> std::quoted(line))) return nullptr;
+        r->log_.push_back(std::move(line));
+    }
+    size_t lootCount = 0;
+    if (!(is >> tag) || tag != "loot" || !(is >> lootCount) || lootCount > 512) return nullptr;
+    r->loot_.clear();
+    for (size_t i = 0; i < lootCount; ++i) {
+        Item it;
+        if (!loadItem(is, it)) return nullptr;
+        r->loot_.push_back(std::move(it));
+    }
+    size_t rewardCount = 0;
+    if (!(is >> tag) || tag != "bossReward" || !(is >> rewardCount) || rewardCount > 16) return nullptr;
+    r->bossReward_.clear();
+    for (size_t i = 0; i < rewardCount; ++i) {
+        Item it;
+        if (!loadItem(is, it)) return nullptr;
+        r->bossReward_.push_back(std::move(it));
+    }
+    size_t eventCount = 0;
+    if (!(is >> tag) || tag != "events" || !(is >> eventCount) || eventCount > 16) return nullptr;
+    r->eventChoices_.clear();
+    for (size_t i = 0; i < eventCount; ++i) {
+        EventChoice c;
+        if (!(is >> c.id >> c.param >> std::quoted(c.name) >> std::quoted(c.desc))) return nullptr;
+        r->eventChoices_.push_back(std::move(c));
+    }
+    int kind = 0;
+    if (!(is >> tag) || tag != "eventResult" || !(is >> kind >> std::quoted(r->eventResult_.title) >>
+                                                   std::quoted(r->eventResult_.story)))
+        return nullptr;
+    if (kind < 0 || kind > static_cast<int>(EventKind::MonsterChef)) return nullptr;
+    r->eventResult_.kind = static_cast<EventKind>(kind);
+    // Необязательный хвост строки: предсказанная замена «Потерявшегося героя».
+    // В старых run.sav его нет - тогда замена будет выбрана при ходе.
+    std::string eventTail;
+    std::getline(is, eventTail);
+    {
+        std::istringstream es(eventTail);
+        int rr = -1;
+        std::string rn;
+        if ((es >> rr >> std::quoted(rn)) &&
+            (rr < 0 || rr <= static_cast<int>(Role::Crossbowman))) {
+            r->eventResult_.replacementRole = rr;
+            r->eventResult_.replacementName = rn;
+        }
+    }
+
+    int hasCombat = 0;
+    if (!(is >> tag) || tag != "combat" || !(is >> hasCombat)) return nullptr;
+    if (hasCombat) {
+        r->combat_ = Combat::restore(r->party_, r->rng_, is);
+        if (!r->combat_) return nullptr;
+    }
+    // Страховки от старых/чуть рассинхронизированных данных.
+    if (r->died_.size() != r->party_.heroes.size()) r->died_.resize(r->party_.heroes.size(), false);
+    if (r->squad_.size() != r->party_.heroes.size()) {
+        r->squad_.clear();
+        for (const Hero& h : r->party_.heroes) r->squad_.push_back(h.role);
+    }
+    if (r->phase_ == RunPhase::Fighting && !r->combat_) return nullptr;
+    return r;
+}
 
 }  // namespace dc

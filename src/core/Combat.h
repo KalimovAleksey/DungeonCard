@@ -1,5 +1,8 @@
 #pragma once
 #include <algorithm>
+#include <istream>
+#include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 #include "Boss.h"
@@ -44,6 +47,7 @@ struct CombatHit {
     bool crit = false;
     bool killed = false;
     int coins = 0;       // монеты, выпавшие с убитого врага
+    bool shield = false; // это щит, а не лечение (для тестов и подсказок интерфейса)
 };
 
 // Одно действие в бою: кто, какого рода и по кому.
@@ -75,10 +79,16 @@ public:
     std::string status() const;
     // Лечение с учётом расовых бонусов (источник нужен для Трэнта).
     int healHero(int idx, int amount, int healerIdx = -1, bool lifesteal = false);
-    // Суммарный щит героя (Земля/Аасимар, Полководец, Шифтер) для интерфейса.
+    // Суммарный щит героя (Земля/Аасимар, Воин, Полководец, Шифтер) для интерфейса.
     int shieldOf(int idx) const;
 
+    // --- сохранение середины боя ---
+    void save(std::ostream& os) const;
+    static std::unique_ptr<Combat> restore(Party& party, Rng& rng, std::istream& is);
+
 private:
+    Combat(Party& party, Rng& rng) : party_(party), rng_(rng) {}  // только для restore
+
     struct Actor { bool hero; int idx; int spd; };
 
     void startRound(std::vector<std::string>& log);
@@ -108,6 +118,8 @@ private:
                     bool allowRedirect, bool allowShield);
     // Щит Полководца живёт до конца боя и гасит урон до обнуления.
     int absorbWarlordShield(int target, int dmg, std::vector<std::string>& log);
+    // Воин поднимает щит после удара; щит живёт до конца боя, пока не пробьют.
+    int absorbWarriorShield(int target, int dmg, std::vector<std::string>& log);
     void reflectToEnemy(int ei, int target, int dmg, std::vector<std::string>& log);
     void heroShout(int i, const std::string& text);
     void aoeHeroes(int ei, int dmg, bool magic, CombatAction& act, std::vector<std::string>& log);
@@ -132,6 +144,7 @@ private:
     std::vector<int> paladinHeal_;   // счётчик атак Паладина до лечения (раз в 2 хода)
     std::vector<int> crossbowReload_;  // Арбалет Лучника: 1 = следующий ход уходит на перезарядку
     std::vector<int> guardShield_;   // щит Земли: поглощает урон союзника до конца раунда
+    std::vector<int> warriorShield_; // щит Воина: 5 + ЗАЩ/3 после каждого удара, до конца боя
     std::vector<int> warlordShield_; // щит Полководца: до конца боя, тратится только при уроне
     bool warlordShieldGiven_ = false;
     std::vector<int> redirected_;    // сколько урона Монах-Земля уже перевёл на себя за раунд

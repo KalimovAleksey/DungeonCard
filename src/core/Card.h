@@ -28,6 +28,16 @@ public:
     int remaining() const { return static_cast<int>(cards_.size() - next_); }
     Card draw() { return cards_[next_++]; }
 
+    // Доступ для сохранения/восстановления забега.
+    const std::vector<Card>& cards() const { return cards_; }
+    size_t next() const { return next_; }
+    bool restore(const std::vector<Card>& cards, size_t next) {
+        if (next > cards.size()) return false;
+        cards_ = cards;
+        next_ = next;
+        return true;
+    }
+
 private:
     std::vector<Card> cards_;
     size_t next_ = 0;

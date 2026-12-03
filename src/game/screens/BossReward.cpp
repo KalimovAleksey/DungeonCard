@@ -20,7 +20,7 @@ void Game::updateBossReward() {
         }
         const R art{kGridX + 22, baseY + 260, 680, 54};
         if (click && inR(m, art)) {
-            if (run_->claimBossRewardArtifacts()) { profile_.artifacts += 3; profile_.artifactsEarned += 3; saveProfile(); }
+            run_->claimBossRewardArtifacts();  // остаток синхронизируется с профилем в Game::update
             return;
         }
         return;
@@ -39,6 +39,7 @@ void Game::updateBossReward() {
         ++currentFloor_;
         screen_ = Screen::Select;
         rollRun();
+        saveRun();  // награда за этаж уже в профиле; сразу фиксируем и сейв забега
         setMessage(fmt("Этаж %d. Выбери следующего босса.", currentFloor_), false);
     } else if (click && inR(m, end)) {
         run_->finishRunAfterBoss(true);

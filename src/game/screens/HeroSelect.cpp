@@ -121,6 +121,24 @@ void Game::updateSelect() {
             for (int v = 0; v < static_cast<int>(variants.size()); ++v) {
                 const R r = variantRect(x, y, v, static_cast<int>(variants.size()));
                 if (!click || !inRect(m, r.x, r.y, r.w, r.h)) continue;
+                const Role variant = variantRole(roster_[i].role, variants[v].id);
+                if (!profile_.isVariantUnlocked(variant)) {
+                    if (profile_.buyVariant(variant)) {
+                        if (run_) run_->setArtifacts(profile_.artifacts);  // трата должна попасть и в сейв забега
+                        saveProfile();
+                        setHeroVariant(roster_[i], variants[v].id);
+                        saveRun();  // выбор варианта тоже должен пережить перезапуск
+                        setMessage(fmt("Открыт подкласс: %s (-%d артефактов).", variants[v].label.c_str(),
+                                       kVariantUnlockCost),
+                                   false);
+                    } else {
+                        setMessage(fmt("Для открытия нужно %d артефактов, а есть %d.", kVariantUnlockCost,
+                                       profile_.artifacts),
+                                   true);
+                    }
+                    variantClicked = true;
+                    break;
+                }
                 setHeroVariant(roster_[i], variants[v].id);
                 setMessage("", false);
                 variantClicked = true;
@@ -168,7 +186,7 @@ void Game::updateSelect() {
 void Game::drawSelect() {
     drawText("ВЫБОР ОТРЯДА", kSelX, 20, 32, kAccent);
     if (currentFloor_ == 1) {
-        drawText("Выбери четырёх героев (клик или 1-8) и босса (Q/W/E). Варианты есть у Воина, Мага, Жрицы, Вора, Лучника, Берсерка, Барда и Монаха. Enter - выбрать расы.",
+        drawText("Выбери четырёх героев (клик или 1-8) и босса (Q/W/E). Enter - выбрать расы.",
                  kSelX, 60, 16, kDim);
     } else {
         drawText(fmt("ЭТАЖ %d. Выбери следующего босса (Q/W/E). Отряд сохраняется с прошлого этажа.", currentFloor_),
@@ -176,6 +194,8 @@ void Game::drawSelect() {
     }
     drawText(fmt("Выбрано: %d/%d", chosenCount(), kPartySize), 1100, 28, 22,
              chosenCount() == kPartySize ? kGood : kText);
+    drawArtifact(1050, 66, 9.f);
+    drawText(fmt("Артефакты: %d", profile_.artifacts), 1066, 56, 18, Color{190, 150, 255, 255});
 
     Vector2 m = mouse();
     const int maxVal[4] = {45, 12, 5, 8};
@@ -225,11 +245,15 @@ void Game::drawSelect() {
             for (int v = 0; v < static_cast<int>(variants.size()); ++v) {
                 const R r = variantRect(x, y, v, static_cast<int>(variants.size()));
                 const bool sel = v == current;
+                const bool locked = !profile_.isVariantUnlocked(variantRole(h.role, variants[v].id));
                 const bool hov = currentFloor_ == 1 && inRect(m, r.x, r.y, r.w, r.h);
                 DrawRectangle(r.x, r.y, r.w, r.h,
-                              sel ? Color{46, 58, 50, 255} : hov ? Color{52, 56, 74, 255} : Color{32, 34, 44, 255});
-                DrawRectangleLines(r.x, r.y, r.w, r.h, sel ? kGood : hov ? kAccent : kGridLine);
-                drawTextCentered(variants[v].label, r.x + r.w / 2.f, r.y + 6.f, 14, sel ? kGood : kText);
+                              sel ? Color{46, 58, 50, 255}
+                                  : locked ? Color{38, 30, 34, 255}
+                                           : hov ? Color{52, 56, 74, 255} : Color{32, 34, 44, 255});
+                DrawRectangleLines(r.x, r.y, r.w, r.h, sel ? kGood : locked ? kBad : hov ? kAccent : kGridLine);
+                const std::string label = locked ? fmt("Открыть %d", kVariantUnlockCost) : variants[v].label;
+                drawTextCentered(label, r.x + r.w / 2.f, r.y + 6.f, 14, sel ? kGood : locked ? kDim : kText);
             }
             float dy = static_cast<float>(y + 210);
             int descLines = 0;

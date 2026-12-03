@@ -1,5 +1,7 @@
 #pragma once
+#include <istream>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <vector>
 #include "Rng.h"
@@ -64,6 +66,10 @@ struct HeroVariant {
 std::vector<HeroVariant> heroVariants(Role r);  // пусто, если у роли нет вариантов
 int heroVariant(const Hero& h);                 // текущий id (Монах = Stance, парные роли = 0/1)
 void setHeroVariant(Hero& h, int id);           // игнорирует чужие роли и неверные id
+// Роль, которая получится при выборе варианта id на карточке cardRole.
+Role variantRole(Role cardRole, int id);
+// Альтернативные роли (Паладин, Друид, ...), которые открываются за артефакты.
+bool isLockedVariant(Role r);
 
 void setHeroRace(Hero& h, int raceId);          // применяет расу и пересчитывает статы
 bool raceBansArmor(Race r);                     // Дракон не носит броню
@@ -159,5 +165,11 @@ public:
     std::vector<Item> bag;
     int coins = 0;  // монеты (падают с врагов, тратятся у торговца)
 };
+
+// --- сохранение забега ---
+void saveItem(std::ostream& os, const Item& it);
+bool loadItem(std::istream& is, Item& it);
+void saveParty(std::ostream& os, const Party& p);
+bool loadParty(std::istream& is, Party& p);
 
 }  // namespace dc

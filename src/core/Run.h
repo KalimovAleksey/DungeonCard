@@ -1,6 +1,8 @@
 #pragma once
+#include <istream>
 #include <map>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 #include "Combat.h"
@@ -30,6 +32,11 @@ struct EventResult {
     EventKind kind = EventKind::LostHero;
     std::string title;      // имя NPC / название события
     std::string story;      // краткое описание для окна выбора
+    // «Потерявшийся герой»: кто именно займёт место выбранного персонажа.
+    // Роль и имя фиксируются при появлении события, чтобы игрок видел замену
+    // заранее и чтобы выбор не зависел от повторного броска после загрузки.
+    int replacementRole = -1;
+    std::string replacementName;
 };
 
 // Что приносит в забег постоянный профиль: улучшения «Наследия» и доступные артефакты.
@@ -75,6 +82,7 @@ public:
     bool claimBossRewardItem(int index);      // выбрать 1 из 3 предметов 4 тира
     bool claimBossRewardArtifacts();          // выбрать +3 артефакта
     void grantArtifacts(int n) { artifacts_ += std::max(0, n); }
+    void setArtifacts(int n) { artifacts_ = std::max(0, n); }  // синхронизация после трат в профиле
     void finishRunAfterBoss(bool victory);    // закончить забег после награды
     // --- привал ---
     void restHeal();
@@ -142,7 +150,13 @@ public:
     int roomsCleared() const { return cleared_; }
     int floor() const { return floor_; }
 
+    // --- сохранение/восстановление полного состояния забега ---
+    void save(std::ostream& os) const;
+    static std::unique_ptr<Run> restore(std::istream& is);
+
 private:
+    Run() = default;  // только для restore
+
     void say(const std::string& s);
     void enterRoom(Vec2i p);
     void makeEventChoices();                 // выбрать NPC и подготовить варианты

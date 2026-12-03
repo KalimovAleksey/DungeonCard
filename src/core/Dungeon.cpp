@@ -15,6 +15,51 @@ Dungeon::Dungeon() {
     recomputeReach();
 }
 
+void Dungeon::save(std::ostream& os) const {
+    os << "D " << rooms_.size();
+    for (const auto& kv : rooms_) {
+        const Room& r = kv.second;
+        os << ' ' << r.pos.x << ' ' << r.pos.y << ' ' << static_cast<int>(r.card.type) << ' '
+           << r.card.difficulty << ' ' << static_cast<int>(r.card.doors) << ' ' << r.card.bossId << ' '
+           << (r.visited ? 1 : 0) << ' ' << (r.eventUsed ? 1 : 0);
+    }
+    os << ' ' << (hasBoss_ ? 1 : 0) << ' ' << bossPos_.x << ' ' << bossPos_.y;
+    os << ' ' << (hasShop_ ? 1 : 0) << ' ' << shopPos_.x << ' ' << shopPos_.y;
+}
+
+bool Dungeon::load(std::istream& is, Dungeon& out) {
+    std::string tag;
+    size_t count = 0;
+    if (!(is >> tag) || tag != "D" || !(is >> count)) return false;
+    if (count > static_cast<size_t>(Width * Height) + 8) return false;
+
+    Dungeon d;
+    d.rooms_.clear();
+    for (size_t i = 0; i < count; ++i) {
+        Room r;
+        int type = 0, doors = 0, visited = 0, eventUsed = 0;
+        if (!(is >> r.pos.x >> r.pos.y >> type >> r.card.difficulty >> doors >> r.card.bossId >> visited >> eventUsed))
+            return false;
+        if (!d.inBounds(r.pos)) return false;
+        if (type < static_cast<int>(RoomType::Start) || type > static_cast<int>(RoomType::Event)) return false;
+        r.card.type = static_cast<RoomType>(type);
+        r.card.doors = static_cast<uint8_t>(doors & 15);
+        r.visited = visited != 0;
+        r.eventUsed = eventUsed != 0;
+        d.rooms_[r.pos] = r;
+    }
+    int hasBoss = 0, hasShop = 0;
+    if (!(is >> hasBoss >> d.bossPos_.x >> d.bossPos_.y)) return false;
+    if (!(is >> hasShop >> d.shopPos_.x >> d.shopPos_.y)) return false;
+    if (d.rooms_.empty()) return false;
+    d.hasBoss_ = hasBoss != 0;
+    d.hasShop_ = hasShop != 0;
+    if (d.hasShop_ && !d.rooms_.count(d.shopPos_)) return false;
+    d.recomputeReach();
+    out = std::move(d);
+    return true;
+}
+
 void Dungeon::recomputeReach() {
     reach_.clear();
     std::queue<Vec2i> q;

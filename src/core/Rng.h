@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <istream>
+#include <ostream>
 #include <random>
 #include <vector>
 
@@ -11,6 +13,15 @@ public:
     explicit Rng(uint32_t seed = 1) : eng_(seed), seed_(seed) {}
     void reseed(uint32_t s) { seed_ = s; eng_.seed(s); }
     uint32_t seed() const { return seed_; }
+
+    // Полное состояние генератора для сохранения забега: seed и поток mt19937.
+    void saveState(std::ostream& os) const { os << seed_ << ' ' << eng_; }
+    bool loadState(std::istream& is) {
+        uint32_t s = 0;
+        if (!(is >> s >> eng_)) return false;
+        seed_ = s;
+        return true;
+    }
 
     // Целое в диапазоне [lo, hi] включительно.
     int range(int lo, int hi) {

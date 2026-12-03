@@ -37,7 +37,11 @@ void Game::updateLegacy() {
         } else if (profile_.artifacts < profile_.meta.nextCost(u)) {
             legacyMsg_ = fmt("Не хватает артефактов: нужно %d, есть %d.", profile_.meta.nextCost(u), profile_.artifacts);
         } else if (profile_.buyUpgrade(u)) {
+            // Если забег продолжается, кошелёк в Run должен увидеть ту же трату,
+            // иначе загрузка со старого экрана вернёт потраченные артефакты.
+            if (run_) run_->setArtifacts(profile_.artifacts);
             saveProfile();
+            saveRun();  // файл забега тоже должен знать о трате, иначе «Продолжить» её откатит
             legacyMsg_ = fmt("Улучшено: %s (ур. %d). Действует в следующих забегах.", info.name.c_str(), profile_.meta.level[u]);
         }
         return;
@@ -146,8 +150,8 @@ void Game::drawGuide() {
 void Game::drawAchievements() {
     const auto& list = achievements();
     drawTextCentered("ДОСТИЖЕНИЯ", kScreenW / 2.f, 24.f, 44, kAccent);
-    drawTextCentered(fmt("Получено: %d из %d.   За каждое достижение: +%d артефакта (выдаётся автоматически).", profile_.unlockedCount(),
-                         static_cast<int>(list.size()), kAchievementArtifacts), kScreenW / 2.f, 84.f, 17, kDim);
+    drawTextCentered(fmt("Получено: %d из %d.   Награда зависит от сложности: от 2 до 8 артефактов.", profile_.unlockedCount(),
+                         static_cast<int>(list.size())), kScreenW / 2.f, 84.f, 17, kDim);
     drawArtifact(kScreenW - 220.f, 36.f, 14.f);
     drawText(fmt("Артефакты: %d", profile_.artifacts), kScreenW - 198.f, 24.f, 24, Color{190, 150, 255, 255});
 
@@ -239,6 +243,31 @@ void Game::drawLegacy() {
     drawButton(kBackBtn.x, kBackBtn.y + 6, kBackBtn.w, kBackBtn.h - 8, "Назад", false, true);
 }
 
+// Сколько строк наград будет в окне итога. Нужно и для отрисовки, и для
+// положения кнопки «В главное меню».
+int Game::resultRewardRows() const {
+    int rows = 0;
+    if (run_) {
+        if (resultWin_) {
+            rows += 2;  // босс + итоговый баланс артефактов
+        } else if (!lastReward_.newAchievements.empty()) {
+            rows += 1;  // итоговый баланс артефактов
+        }
+        rows += static_cast<int>(lastReward_.newAchievements.size());
+    }
+    return std::min(rows, 9);
+}
+
+void Game::updateResult() {
+    const Vector2 m = mouse();
+    const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if ((click && inR(m, resultMenuBtn(resultRewardRows()))) || IsKeyPressed(KEY_ENTER)) {
+        run_.reset();
+        runActive_ = false;
+        screen_ = Screen::MainMenu;
+    }
+}
+
 void Game::drawResult() {
     DrawRectangle(0, 0, kScreenW, kScreenH, {0, 0, 0, 150});
 
@@ -261,8 +290,8 @@ void Game::drawResult() {
         reward.push_back({fmt("Всего артефактов: %d", profile_.artifacts), art});
     }
 
-    const int shown = static_cast<int>(std::min<size_t>(reward.size(), 9));
-    const int w = 620, h = 330 + (!reward.empty() ? 22 + shown * 26 : 0);
+    const int shown = std::min(static_cast<int>(reward.size()), resultRewardRows());
+    const int w = 620, h = 330 + (shown > 0 ? 22 + shown * 26 : 0);
     const int x = (kScreenW - w) / 2, y = std::max(10, (kScreenH - h) / 2);
     DrawRectangle(x, y, w, h, kPanel);
     DrawRectangleLines(x, y, w, h, resultWin_ ? kGood : kBad);
@@ -293,7 +322,9 @@ void Game::drawResult() {
             ty += 26;
         }
     }
-    drawTextCentered("N - новая игра (с подтверждением)     Esc - меню", kScreenW / 2.f, y + h - 40.f, 18, kAccent);
+    const R menuBtn = resultMenuBtn(shown);
+    drawButton(menuBtn.x, menuBtn.y, menuBtn.w, menuBtn.h, "В главное меню", false, true);
+    drawTextCentered("N - новая игра (с подтверждением)     Esc - меню", kScreenW / 2.f, y + h - 22.f, 16, kDim);
 }
 
 }  // namespace dc

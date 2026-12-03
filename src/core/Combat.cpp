@@ -1,5 +1,7 @@
 #include "Combat.h"
 #include <algorithm>
+#include <iomanip>
+#include <sstream>
 #include "Assets.h"
 #include "Util.h"
 
@@ -109,7 +111,8 @@ Combat::Combat(Party& party, std::vector<Enemy> enemies, Rng& rng, int bossId, i
     : party_(party), enemies_(std::move(enemies)), rng_(rng), bossId_(bossId), scale_(enemyScaleForFloor(floor)),
       spellCharge_(party.heroes.size(), 0), paladinHeal_(party.heroes.size(), 0),
       crossbowReload_(party.heroes.size(), 0),
-      guardShield_(party.heroes.size(), 0), warlordShield_(party.heroes.size(), 0),
+      guardShield_(party.heroes.size(), 0), warriorShield_(party.heroes.size(), 0),
+      warlordShield_(party.heroes.size(), 0),
       redirected_(party.heroes.size(), 0), enemyBound_(enemies_.size(), 0),
       hidden_(party.heroes.size(), false), undyingUsed_(party.heroes.size(), false),
       shifterUsed_(party.heroes.size(), false), shifterTurns_(party.heroes.size(), 0),
@@ -781,6 +784,19 @@ void Combat::heroActInner(int i, std::vector<std::string>& log) {
             log.push_back(fmt("%s вдохновляет %s: +%d АТК!", h.name.c_str(), party_.heroes[best].name.c_str(), bonus));
         }
     }
+    // Воин после своего удара поднимает щит: 5 + треть его ЗАЩ.
+    // Щит живёт до конца боя и тратится только на поглощение урона.
+    if (h.role == Role::Warrior && i < static_cast<int>(warriorShield_.size())) {
+        const int amount = 5 + h.def / 3;
+        warriorShield_[i] += amount;
+        CombatAction sa;
+        sa.kind = CombatAction::Effect;
+        sa.actorHero = true;
+        sa.actor = i;
+        sa.hits.push_back({true, i, amount, true, false, false, 0, true});
+        events_.push_back(sa);
+        log.push_back(fmt("%s поднимает щит +%d (5 + ЗАЩ/3).", h.name.c_str(), amount));
+    }
     if (h.role == Role::Warrior || isBerserkerFamily(h.role)) {
         CombatAction ha;
         ha.kind = CombatAction::Shout;
@@ -866,6 +882,7 @@ int Combat::shieldOf(int idx) const {
     if (idx < 0 || idx >= static_cast<int>(party_.heroes.size())) return 0;
     int total = 0;
     if (idx < static_cast<int>(guardShield_.size())) total += guardShield_[idx];
+    if (idx < static_cast<int>(warriorShield_.size())) total += warriorShield_[idx];
     if (idx < static_cast<int>(warlordShield_.size())) total += warlordShield_[idx];
     if (idx < static_cast<int>(shifterShield_.size())) total += shifterShield_[idx];
     return std::max(0, total);
@@ -882,6 +899,20 @@ int Combat::absorbWarlordShield(int target, int dmg, std::vector<std::string>& l
     sa.hits.push_back({true, target, absorbed, true, false, false});
     events_.push_back(sa);
     log.push_back(fmt("%s: щит Полководца поглотил %d", party_.heroes[target].name.c_str(), absorbed));
+    return dmg - absorbed;
+}
+
+int Combat::absorbWarriorShield(int target, int dmg, std::vector<std::string>& log) {
+    if (target < 0 || target >= static_cast<int>(warriorShield_.size()) || dmg <= 0) return dmg;
+    if (warriorShield_[target] <= 0 || !party_.heroes[target].inFight()) return dmg;
+    const int absorbed = std::min(warriorShield_[target], dmg);
+    warriorShield_[target] -= absorbed;
+    CombatAction sa;
+    sa.kind = CombatAction::Effect;
+    sa.actor = -1;
+    sa.hits.push_back({true, target, absorbed, true, false, false, 0, true});
+    events_.push_back(sa);
+    log.push_back(fmt("%s: щит Воина поглотил %d", party_.heroes[target].name.c_str(), absorbed));
     return dmg - absorbed;
 }
 
@@ -941,6 +972,11 @@ int Combat::hurtHeroRaw(int ei, int target, int dmg, CombatAction& act, std::vec
         }
         if (remain <= 0) return 0;
     }
+
+    // Щит Воина поглощает урон, пока не пробьют.
+    if (allowShield && remain > 0 && h.inFight())
+        remain = absorbWarriorShield(target, remain, log);
+    if (remain <= 0) return 0;
 
     // Щит Полководца живет до конца боя и тратится только при получении урона.
     if (allowShield && remain > 0 && h.inFight())
@@ -1218,6 +1254,143 @@ std::string Combat::status() const {
         }
     }
     return "";
+}
+
+// ------------------------------------------------- сохранение середины боя
+
+namespace {
+
+void saveEnemy(std::ostream& os, const Enemy& e) {
+    os << ' ' << std::quoted(e.name) << ' ' << e.hp << ' ' << e.maxHp << ' ' << e.atk << ' ' << e.def << ' '
+       << e.spd << ' ' << e.defShred << ' ' << e.bossId << ' ' << (e.boss ? 1 : 0) << ' ' << (e.minion ? 1 : 0)
+       << ' ' << e.gen << ' ' << e.slot << ' ' << e.size << ' ' << e.cd << ' ' << e.coins << ' '
+       << std::quoted(e.art);
+}
+
+bool loadEnemy(std::istream& is, Enemy& e) {
+    int boss = 0, minion = 0;
+    if (!(is >> std::quoted(e.name) >> e.hp >> e.maxHp >> e.atk >> e.def >> e.spd >> e.defShred >> e.bossId >>
+          boss >> minion >> e.gen >> e.slot >> e.size >> e.cd >> e.coins >> std::quoted(e.art)))
+        return false;
+    e.boss = boss != 0;
+    e.minion = minion != 0;
+    return true;
+}
+
+template <class T>
+void saveVec(std::ostream& os, const std::vector<T>& v) {
+    os << ' ' << v.size();
+    for (const T& x : v) os << ' ' << x;
+}
+
+template <class T>
+bool loadVec(std::istream& is, std::vector<T>& v, size_t cap = 256) {
+    size_t n = 0;
+    if (!(is >> n) || n > cap) return false;
+    v.assign(n, T{});
+    for (size_t i = 0; i < n; ++i)
+        if (!(is >> v[i])) return false;
+    return true;
+}
+
+bool loadBoolVec(std::istream& is, std::vector<bool>& v, size_t cap = 256) {
+    size_t n = 0;
+    if (!(is >> n) || n > cap) return false;
+    v.assign(n, false);
+    for (size_t i = 0; i < n; ++i) {
+        int b = 0;
+        if (!(is >> b)) return false;
+        v[i] = b != 0;
+    }
+    return true;
+}
+
+}  // namespace
+
+void Combat::save(std::ostream& os) const {
+    os << "C " << enemies_.size();
+    for (const Enemy& e : enemies_) saveEnemy(os, e);
+    os << ' ' << queue_.size();
+    for (const Actor& a : queue_) os << ' ' << (a.hero ? 1 : 0) << ' ' << a.idx << ' ' << a.spd;
+    os << ' ' << qi_ << ' ' << round_ << ' ' << bossId_ << ' ' << slotCount_ << ' ' << dmgReducePct_;
+    os << ' ' << scale_.hpPct << ' ' << scale_.atkPct << ' ' << scale_.defBonus << ' ' << scale_.coinPct;
+    saveVec(os, spellCharge_);
+    saveVec(os, paladinHeal_);
+    saveVec(os, crossbowReload_);
+    saveVec(os, guardShield_);
+    saveVec(os, warlordShield_);
+    os << ' ' << (warlordShieldGiven_ ? 1 : 0);
+    saveVec(os, redirected_);
+    saveVec(os, enemyBound_);
+    saveVec(os, hidden_);
+    saveVec(os, undyingUsed_);
+    saveVec(os, shifterUsed_);
+    saveVec(os, shifterTurns_);
+    saveVec(os, shifterShield_);
+    os << ' ' << swallowed_ << ' ' << swallowLeft_ << ' ' << (releaseNow_ ? 1 : 0) << ' ' << stolenAccum_ << ' '
+       << stolenTarget_ << '\n';
+    // Отдельной строкой: старые run.sav без этого поля продолжают читаться.
+    os << "warriorShield " << warriorShield_.size();
+    for (int v : warriorShield_) os << ' ' << v;
+    os << '\n';
+}
+
+std::unique_ptr<Combat> Combat::restore(Party& party, Rng& rng, std::istream& is) {
+    std::string tag;
+    size_t enemyCount = 0;
+    if (!(is >> tag) || tag != "C" || !(is >> enemyCount) || enemyCount > 64) return nullptr;
+
+    std::unique_ptr<Combat> c(new Combat(party, rng));
+    c->enemies_.clear();
+    c->enemies_.reserve(std::max<size_t>(16, enemyCount));
+    for (size_t i = 0; i < enemyCount; ++i) {
+        Enemy e;
+        if (!loadEnemy(is, e)) return nullptr;
+        c->enemies_.push_back(std::move(e));
+    }
+    size_t queueCount = 0;
+    if (!(is >> queueCount) || queueCount > 64) return nullptr;
+    c->queue_.clear();
+    for (size_t i = 0; i < queueCount; ++i) {
+        int hero = 0;
+        Actor a{true, 0, 0};
+        if (!(is >> hero >> a.idx >> a.spd)) return nullptr;
+        a.hero = hero != 0;
+        c->queue_.push_back(a);
+    }
+    int wsg = 0, releaseNow = 0;
+    if (!(is >> c->qi_ >> c->round_ >> c->bossId_ >> c->slotCount_ >> c->dmgReducePct_ >> c->scale_.hpPct >>
+          c->scale_.atkPct >> c->scale_.defBonus >> c->scale_.coinPct))
+        return nullptr;
+    if (!loadVec(is, c->spellCharge_) || !loadVec(is, c->paladinHeal_) || !loadVec(is, c->crossbowReload_) ||
+        !loadVec(is, c->guardShield_) || !loadVec(is, c->warlordShield_))
+        return nullptr;
+    if (!(is >> wsg)) return nullptr;
+    c->warlordShieldGiven_ = wsg != 0;
+    if (!loadVec(is, c->redirected_) || !loadVec(is, c->enemyBound_) || !loadBoolVec(is, c->hidden_) ||
+        !loadBoolVec(is, c->undyingUsed_) || !loadBoolVec(is, c->shifterUsed_) || !loadVec(is, c->shifterTurns_) ||
+        !loadVec(is, c->shifterShield_))
+        return nullptr;
+    if (!(is >> c->swallowed_ >> c->swallowLeft_ >> releaseNow >> c->stolenAccum_ >> c->stolenTarget_)) return nullptr;
+    c->releaseNow_ = releaseNow != 0;
+
+    // Необязательная строка со щитами Воина. В старых сейвах её нет.
+    std::string buffered;
+    std::getline(is, buffered);  // остаток текущей строки
+    if (c->warriorShield_.size() != party.heroes.size()) c->warriorShield_.assign(party.heroes.size(), 0);
+    std::string line;
+    if (std::getline(is, line)) {
+        std::istringstream ls(line);
+        std::string shieldTag;
+        size_t n = 0;
+        if ((ls >> shieldTag) && shieldTag == "warriorShield" && (ls >> n) && n <= 32) {
+            c->warriorShield_.assign(n, 0);
+            for (size_t i = 0; i < n; ++i)
+                if (!(ls >> c->warriorShield_[i])) return nullptr;
+        }
+    }
+    c->events_.clear();  // события последнего шага - временные данные интерфейса
+    return c;
 }
 
 }  // namespace dc

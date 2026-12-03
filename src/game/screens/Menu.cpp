@@ -10,26 +10,45 @@ using namespace ui;
 void Game::updateMainMenu() {
     const Vector2 m = mouse();
     const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    const bool hasSave = hasRunSave();
     int pick = IsKeyPressed(KEY_ENTER) ? 0 : -1;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
         if (click && inR(m, menuBtn(i))) pick = i;
     if (pick == 0) {
-        resetForNewRun();
-        rollRun();
-        setMessage("Выбери четырёх героев и босса для похода.", false);
-        screen_ = Screen::Select;
+        if (runActive_) {
+            // Забег уже в памяти (игрок вышел в меню, но не закрывал игру).
+            // Возвращаемся на сохранённый экран, не перечитывая файл: так покупки
+            // в «Наследии», сделанные после выхода, не откатятся старым сейвом.
+            screen_ = saveScreen_;
+            menuMsg_.clear();
+            menuMsgBad_ = false;
+        } else if (hasSave) {
+            if (!loadRun()) {
+                menuMsg_ = "Не удалось загрузить забег: файл повреждён или несовместим. Новую игру можно начать отдельно.";
+                menuMsgBad_ = true;
+            }
+        } else {
+            startNewGame();
+        }
     } else if (pick == 1) {
-        screen_ = Screen::Guide;
+        if (runActive_ || hasSave) {
+            newGameFromMenu_ = true;
+            newGameConfirm_ = true;
+        } else {
+            startNewGame();
+        }
     } else if (pick == 2) {
+        screen_ = Screen::Guide;
+    } else if (pick == 3) {
         achScroll_ = 0.f;
         screen_ = Screen::Achievements;
-    } else if (pick == 3) {
+    } else if (pick == 4) {
         legacyMsg_.clear();
         screen_ = Screen::Legacy;
-    } else if (pick == 4) {
+    } else if (pick == 5) {
         settingsBack_ = Screen::MainMenu;
         screen_ = Screen::Settings;
-    } else if (pick == 5) {
+    } else if (pick == 6) {
         quit_ = true;
     }
 }
@@ -46,9 +65,17 @@ void Game::updatePause() {
         settingsBack_ = Screen::Pause;
         screen_ = Screen::Settings;
     } else if (pick == 2) {
-        resetForNewRun();
+        if (run_ && prevScreen_ == Screen::Run) syncArtifactsFromRun(true);  // остаток артефактов не должен откатиться
+        saveRun();
+        saveProfile();
+        saveScreen_ = prevScreen_;
+        menuMsg_ = "Забег сохранён. Продолжить можно в главном меню.";
+        menuMsgBad_ = false;
         screen_ = Screen::MainMenu;
     } else if (pick == 3) {
+        if (run_ && prevScreen_ == Screen::Run) syncArtifactsFromRun(true);
+        saveRun();
+        saveProfile();
         quit_ = true;
     }
 }
@@ -60,15 +87,14 @@ void Game::updateNewGameConfirm() {
     // «Нет» / Esc / N закрывают окно и оставляют текущий забег.
     if ((click && inR(m, kNewGameNoBtn)) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_N)) {
         newGameConfirm_ = false;
+        newGameFromMenu_ = false;
         return;
     }
     // «Да» или Enter подтверждают сброс и возвращают к выбору героев.
     if ((click && inR(m, kNewGameYesBtn)) || IsKeyPressed(KEY_ENTER)) {
         newGameConfirm_ = false;
-        resetForNewRun();
-        rollRun();
-        screen_ = Screen::Select;
-        setMessage("Выбери четырёх героев и босса для похода.", false);
+        newGameFromMenu_ = false;
+        startNewGame();
     }
 }
 
@@ -103,15 +129,18 @@ void Game::drawMainMenu() {
     drawArtifact(kScreenW - 220.f, 36.f, 14.f);
     drawText(fmt("Артефакты: %d", profile_.artifacts), kScreenW - 198.f, 24.f, 24, Color{190, 150, 255, 255});
 
-    const std::string labels[6] = {"Играть", "Механики",
+    const bool hasSave = hasRunSave();
+    const bool canContinue = runActive_ || hasSave;
+    const std::string labels[7] = {canContinue ? "Продолжить" : "Играть", "Новая игра", "Механики",
                                    fmt("Достижения  %d/%d", profile_.unlockedCount(), static_cast<int>(achievements().size())),
                                    "Наследие", "Настройки", "Выход"};
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         const R r = menuBtn(i);
         drawButton(r.x, r.y, r.w, r.h, labels[i], false, true);
     }
+    if (!menuMsg_.empty()) drawTextCentered(menuMsg_, kScreenW / 2.f, 208.f, 15, menuMsgBad_ ? kBad : kDim);
     drawTextCentered(fmt("Побед: %d из %d забегов.   Победа над боссом: +%d артефакта.", profile_.wins, profile_.runs, kBossArtifacts),
-                     kScreenW / 2.f, 662.f, 15, kDim);
+                     kScreenW / 2.f, 664.f, 15, kDim);
     drawTextCentered(fmt("Окно: %dx%d%s", GetScreenWidth(), GetScreenHeight(), settings_.fullscreen ? " (полный экран)" : ""),
                      kScreenW / 2.f, 686.f, 15, kDim);
 }
@@ -134,7 +163,9 @@ void Game::drawNewGameConfirm() {
     DrawRectangleLines(p.x, p.y, p.w, p.h, kAccent);
     drawTextCentered("НОВАЯ ИГРА", kScreenW / 2.f, p.y + 24.f, 32, kAccent);
 
-    const auto lines = wrap("Вы желаете закончить забег и начать новый?", p.w - 60.f, 22);
+    const auto lines = wrap(newGameFromMenu_ ? "Начать новый забег? Сохранённый забег будет удалён."
+                                             : "Вы желаете закончить забег и начать новый?",
+                            p.w - 60.f, 22);
     float ty = p.y + 82.f;
     for (const auto& line : lines) {
         drawTextCentered(line, kScreenW / 2.f, ty, 22, kText);
