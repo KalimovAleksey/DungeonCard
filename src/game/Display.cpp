@@ -81,6 +81,21 @@ void Game::applyDisplay() {
                           std::max(static_cast<int>(mp.y), py));
     }
     saveSettings();
+    // Следующий кадр сам выставит «поверх всех» по фактическому фокусу.
+    fullscreenTopmost_ = false;
+}
+
+// Полноэкранный режим — это безрамочное окно «поверх всех», иначе из-под него
+// выглядывает панель задач. Но с FLAG_WINDOW_TOPMOST Alt+Tab не даёт увидеть
+// другое окно: игра остаётся висеть сверху. Поэтому, пока игра без фокуса,
+// снимаем TOPMOST, а при возврате фокуса ставим обратно.
+void Game::updateFullscreenTopmost() {
+    if (!settings_.fullscreen || displayFadeDir_ != 0 || displayChangePending_) return;
+    const bool focused = IsWindowFocused();
+    if (focused == fullscreenTopmost_) return;
+    fullscreenTopmost_ = focused;
+    if (focused) SetWindowState(FLAG_WINDOW_TOPMOST);
+    else ClearWindowState(FLAG_WINDOW_TOPMOST);
 }
 
 void Game::requestDisplayChange() {

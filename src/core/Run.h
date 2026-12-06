@@ -62,6 +62,7 @@ public:
     static constexpr int kFreeRevivePct = 30;               // здоровье после удачной бесплатной попытки
     static constexpr int kTrapNoticePct = 25;               // шанс заметить ловушку без вора
     static constexpr int kTrapCoinPerDifficulty = 10;       // монеты за ловушку за единицу сложности
+    static constexpr int kArcherCoinBonusPct = 15;          // живой Лучник/Арбалетчик: +15% ко всем монетам
     static constexpr int kShopRestockCost = 50;             // обновление ассортимента у торговца
 
     Run(const Dungeon& dungeon, uint32_t seed, std::vector<Hero> heroes = {}, RunOptions options = {});
@@ -97,6 +98,8 @@ public:
     bool hasLivingArcher() const;
     bool hasLivingBard() const;
     bool hasLivingSeidmard() const;           // скидка 20% в кузнице, пока герой жив
+    // Итоговая награда монетами за находку: «Охотник за трофеями» + живой Лучник/Арбалетчик.
+    int coinGain(int base) const;
     bool restRevive(int heroIndex);               // доплата монетами до 100%; привал продолжается
     bool restReviveArtifact(int heroIndex);       // доплата артефактами до 100%; здоровья больше
     int fullReviveCoinCost() const { return meta_.reviveCoinCost(); }
@@ -127,7 +130,7 @@ public:
     int forgePrice(const Item& it) const;
     void leaveForge();
     const std::vector<ShopOffer>* shopStock() const;  // лоты текущего торговца или nullptr
-    void grantCoins(int n) { party_.coins += n; }     // для тестов и отладки
+    void grantCoins(int n) { party_.coins += n; }     // без бонусов: тесты и отладка
     Party& partyMutable() { return party_; }
     // --- инвентарь (доступен вне боя, у торговца и на карточке босса) ---
     bool canManage() const;
@@ -166,6 +169,8 @@ private:
     void resolveTrap(int difficulty);
     void giveLoot(int tier);
     void updateLosses();
+    int greedCoinGain(int base) const;          // «Охотник за трофеями»
+    int archerCoinGain(int base) const;         // живой Лучник/Арбалетчик
     int floor_ = 1;
 
     Dungeon dungeon_;

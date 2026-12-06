@@ -1077,6 +1077,39 @@ int main() {
         }
     }
 
+    // ------------------------------- бонусы к монетам: Лучник/Арбалетчик и Greed
+    {
+        Dungeon d;
+        d.place(card(RoomType::Trap, 2, doorBit(West)), {s.x + 1, s.y});
+        std::vector<Hero> squad = {tough("Лучник", Role::Archer, 8), tough("Воин", Role::Warrior, 8),
+                                   tough("Маг", Role::Mage, 8), tough("Жрица", Role::Cleric, 8)};
+        RunOptions opt;
+        opt.meta.level[UpGreed] = 1;                    // +10%
+        Run r(d, 3, squad, opt);
+        CHECK(r.coinGain(20) == 25);                    // 20 * 1.10 * 1.15
+        CHECK(r.move(East));
+        CHECK(r.party().coins == 25);                   // ловушка d=2: 20 монет с бонусами
+    }
+    {
+        Dungeon d;
+        d.place(card(RoomType::Combat, 1, doorBit(West)), {s.x + 1, s.y});
+        std::vector<Hero> squad = {tough("Лучник", Role::Archer, 30), tough("Воин", Role::Warrior, 30),
+                                   tough("Маг", Role::Mage, 30), tough("Жрица", Role::Cleric, 30)};
+        RunOptions opt;
+        opt.meta.level[UpGreed] = 1;
+        Run r(d, 5, squad, opt);
+        CHECK(r.move(East));
+        const Combat* cb = r.combat();
+        CHECK(cb != nullptr);
+        int enemyCoins = 0;
+        if (cb)
+            for (const auto& e : cb->enemies()) enemyCoins += e.coins;
+        const int before = r.party().coins;
+        for (int turn = 0; turn < 100 && r.phase() == RunPhase::Fighting; ++turn) r.step();
+        CHECK(r.phase() == RunPhase::Exploring);
+        CHECK(r.party().coins - before == enemyCoins * (100 + Run::kArcherCoinBonusPct) / 100);
+    }
+
     // -------------------------------------------------- воскрешение на привале
     {
         Dungeon d;
@@ -1380,6 +1413,11 @@ int main() {
         CHECK(m.reviveCoinCost() == 51);
         m.level[UpVitality] = 2;
         CHECK(m.maxed(UpVitality) && m.nextCost(UpVitality) == 0);
+        m.level[UpBuilder] = 1;
+        m.level[UpReserve] = 2;
+        CHECK(m.buildPlacements() == kBasePlacements + 1);
+        CHECK(m.buildPlacements(1) == kBasePlacements + 2);  // + бонус ворона
+        CHECK(m.buildDiscards() == kBaseDiscards + 2);
 
         Hero h = makeHero("Воин", Role::Warrior, 40, 8, 3, 4);
         Meta mm;
@@ -1611,6 +1649,19 @@ int main() {
         CHECK(r.party().heroes[2].hp == std::min(30, hp2 + 30 * 50 / 100));
         CHECK(r.casualties() == 2);                                 // воскрешённые остаются в потерях
         CHECK(r.summary().casualties == 2 && r.summary().aliveAtEnd == 4 && !r.summary().victory);
+    }
+    {   // «Уютный лагерь» не должен отключаться из-за живого Паладина
+        Dungeon d;
+        d.place(card(RoomType::Rest, 1, doorBit(West)), {s.x + 1, s.y});
+        std::vector<Hero> squad = {makeHero("Паладин", Role::Paladin, 39, 7, 3, 3),
+                                   makeHero("Маг", Role::Mage, 26, 11, 1, 5),
+                                   makeHero("Жрица", Role::Cleric, 30, 5, 2, 3),
+                                   makeHero("Вор", Role::Rogue, 28, 9, 2, 7)};
+        RunOptions opt;
+        opt.meta.level[UpCamp] = 2;
+        Run r(d, 6, squad, opt);
+        CHECK(r.move(East));
+        CHECK(r.restHealPct() == 50);                               // 40 + 5 * 2, без штрафа за Паладина
     }
     {
         RunOptions opt;

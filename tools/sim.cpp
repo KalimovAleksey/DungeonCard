@@ -295,7 +295,7 @@ static Result playOne(int seed, int bossId, bool smartTeamPick, bool smartItems,
             default: return 0;
         }
     };
-    for (int left = 12 + (meta ? meta->extraPlacements() : 0); left > 0; --left) {
+    for (int left = meta ? meta->buildPlacements() : kBasePlacements; left > 0; --left) {
         std::vector<int> order;
         for (int i = 0; i < 4; ++i) if (has[i]) order.push_back(i);
         std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return score(hand[a], left) > score(hand[b], left); });

@@ -80,8 +80,8 @@ private:
     static constexpr int kMaxRoster = 11;
     static constexpr int kPartySize = 4;
     static constexpr int kHand = 4;
-    static constexpr int kMaxPlacements = 12;
-    static constexpr int kMaxDiscards = 4;
+    static constexpr int kMaxPlacements = kBasePlacements;
+    static constexpr int kMaxDiscards = kBaseDiscards;
 
     // --- забег: seed, боссы, этажи, рука карт (Game.cpp)
     void rollRun();                 // новый забег: seed и три предложенных босса
@@ -127,6 +127,7 @@ private:
     void buildResolutionList();
     void applyDisplay();
     void requestDisplayChange();       // плавный переход: затемнение -> смена режима -> проявление
+    void updateFullscreenTopmost();    // снимает «поверх всех» без фокуса, чтобы работал Alt+Tab
     void syncRenderTarget();           // пересоздаёт буфер под текущий размер окна
     void viewTransform(float& scaleX, float& scaleY, float& offX, float& offY) const;
     void beginScissor(int x, int y, int w, int h) const;  // область обрезки в логических координатах
@@ -282,6 +283,7 @@ private:
     float displayFade_ = 0.f;         // 0 - прозрачно, 1 - чёрный экран
     int displayFadeDir_ = 0;          // +1 затемнение, -1 проявление, 0 - покой
     bool displayChangePending_ = false;
+    bool fullscreenTopmost_ = false;           // сейчас окно «поверх всех» (только в fullscreen)
     bool newGameConfirm_ = false;              // открыто окно подтверждения новой игры (N)
     bool quit_ = false;
     Screen prevScreen_ = Screen::MainMenu;     // куда вернуться из паузы

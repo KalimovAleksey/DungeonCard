@@ -231,7 +231,7 @@ void Run::makeEventChoices() {
             eventResult_.title = "Кровавый алтарь";
             eventResult_.story = "Камень требует крови. Живые герои заплатят частью здоровья.";
             add(0, "Пожертвовать кровью", "Каждый живой теряет до 15% ЗДР, но получает +2 АТК и +1 ЗАЩ.");
-            add(1, "Забрать монеты с алтаря", "+15 монет без усиления.");
+            add(1, "Забрать монеты с алтаря", fmt("+%d монет без усиления.", coinGain(15)));
             break;
 
         case EventKind::SkeletonRemains:
@@ -246,7 +246,7 @@ void Run::makeEventChoices() {
             eventResult_.title = "Сундук-мимик";
             eventResult_.story = "Ящик вдруг вздохнул и открыл зубастую пасть. Вор может усыпить его.";
             if (party_.findAlive(Role::Rogue))
-                add(0, "Вор обезвреживает", "Без боя: добыча 3 тира и +20 монет.");
+                add(0, "Вор обезвреживает", fmt("Без боя: добыча 3 тира и +%d монет.", coinGain(20)));
             add(1, "Открыть силой", "Бой с мимиком 3 звезды, добыча 3 тира.");
             add(2, "Обойти стороной", "Ни боя, ни добычи.");
             break;
@@ -255,7 +255,7 @@ void Run::makeEventChoices() {
             eventResult_.title = "Говорящий ворон";
             eventResult_.story = "Ворон каркает: «Покорми меня — подскажу, где поставить ещё одну комнату».";
             add(0, "Покормить ворона", "+1 размещение комнаты на следующем этаже.");
-            add(1, "Уйти", "+10 монет мелочи с ветки.");
+            add(1, "Уйти", fmt("+%d монет мелочи с ветки.", coinGain(10)));
             break;
 
         case EventKind::CursedBook:
@@ -353,8 +353,9 @@ bool Run::takeEventChoice(int choiceIdx) {
                 buffAll(2, 1);
                 say("Событие: алтарь забрал кровь, отряд стал сильнее (+2 АТК, +1 ЗАЩ).");
             } else {
-                party_.coins += 15;
-                say("Событие: монеты с алтаря: +15.");
+                const int coins = coinGain(15);
+                party_.coins += coins;
+                say(fmt("Событие: монеты с алтаря: +%d.", coins));
             }
             break;
 
@@ -377,8 +378,9 @@ bool Run::takeEventChoice(int choiceIdx) {
         case EventKind::MimicChest:
             if (c.param == 0) {
                 giveLoot(3);
-                party_.coins += 20;
-                say("Событие: Вор усыпил мимика. Добыча 3 тира и +20 монет.");
+                const int coins = coinGain(20);
+                party_.coins += coins;
+                say(fmt("Событие: Вор усыпил мимика. Добыча 3 тира и +%d монет.", coins));
             } else if (c.param == 1) {
                 Enemy chest;
                 chest.name = "Сундук-мимик";
@@ -386,7 +388,7 @@ bool Run::takeEventChoice(int choiceIdx) {
                 chest.atk = 14;
                 chest.def = 4;
                 chest.spd = 3;
-                chest.coins = 22;
+                chest.coins = greedCoinGain(22);  // Greed учитываем сразу; Лучник — при награде
                 chest.size = 100;
                 chest.slot = 1;
                 say("Событие: мимик нападает!");
@@ -401,8 +403,9 @@ bool Run::takeEventChoice(int choiceIdx) {
                 pendingPlacementBonus_ += 1;
                 say("Событие: ворон обещает +1 комнату на следующем этаже.");
             } else {
-                party_.coins += 10;
-                say("Событие: мелочь с ветки: +10 монет.");
+                const int coins = coinGain(10);
+                party_.coins += coins;
+                say(fmt("Событие: мелочь с ветки: +%d монет.", coins));
             }
             break;
 
@@ -493,8 +496,10 @@ void Run::step() {
     for (const auto& a : combat_->events())
         for (const auto& h : a.hits)
             if (!h.targetHero && !h.heal) gained += h.coins;
-    if (gained > 0 && hasLivingArcher()) gained += gained * 25 / 100;
     if (gained > 0) {
+        // «Охотник за трофеями» уже учтён в e.coins при создании врага,
+        // поэтому здесь добавляем только бонус живого Лучника/Арбалетчика.
+        gained = archerCoinGain(gained);
         party_.coins += gained;
         say(fmt("Монеты: +%d (всего %d)", gained, party_.coins));
     }
@@ -615,8 +620,8 @@ void Run::resolveTrap(int d) {
         return;
     }
     const int tier = std::min(3, d + 1);         // тир 4 по-прежнему только с босса
-    const int coins = d * kTrapCoinPerDifficulty;
-    grantCoins(coins);
+    const int coins = coinGain(d * kTrapCoinPerDifficulty);
+    party_.coins += coins;
     ++cleared_;
     giveLoot(tier);
     say(fmt("Ловушка: добыча ур.%d, +%d монет.", tier, coins));
@@ -750,12 +755,21 @@ bool Run::unequipItem(int heroIndex, ItemKind slot) { return canManage() && part
 bool Run::usePotion(int bagIndex, int heroIndex) { return canManage() && party_.usePotion(bagIndex, heroIndex); }
 
 int Run::restHealPct() const {
-    return party_.findAlive(Role::Paladin) ? 40 : meta_.restHealPct();
+    return meta_.restHealPct();
 }
 bool Run::hasLivingArcher() const {
     for (const auto& h : party_.heroes)
         if (h.alive() && isArcherFamily(h.role)) return true;
     return false;
+}
+int Run::greedCoinGain(int base) const {
+    return base * (100 + meta_.coinBonusPct()) / 100;
+}
+int Run::archerCoinGain(int base) const {
+    return hasLivingArcher() ? base * (100 + kArcherCoinBonusPct) / 100 : base;
+}
+int Run::coinGain(int base) const {
+    return archerCoinGain(greedCoinGain(base));
 }
 bool Run::hasLivingBard() const { return party_.findAlive(Role::Bard) != nullptr; }
 bool Run::hasLivingSeidmard() const { return party_.findAlive(Role::Seidmard) != nullptr; }

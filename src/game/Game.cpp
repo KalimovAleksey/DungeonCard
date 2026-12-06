@@ -678,8 +678,8 @@ void Game::newGame(uint32_t seed) {
     run_.reset();
     for (auto& s : hand_) s.has = false;
     for (auto& s : hand_) refill(s);
-    placementsLeft_ = kMaxPlacements + profile_.meta.extraPlacements();   // «Мастер-строитель»
-    discardsLeft_ = kMaxDiscards + profile_.meta.extraDiscards();         // «Запасная колода»
+    placementsLeft_ = profile_.meta.buildPlacements();   // база + «Мастер-строитель»
+    discardsLeft_ = profile_.meta.buildDiscards();       // база + «Запасная колода»
     selected_ = 0;
     screen_ = Screen::Build;
     runActive_ = true;
@@ -708,9 +708,10 @@ void Game::nextFloor() {
     for (auto& s : hand_) s.has = false;
     for (auto& s : hand_) refill(s);
 
-    // Сброс лимитов. Говорящий ворон даёт +1 размещение на этот этаж.
-    placementsLeft_ = kMaxPlacements + (run_ ? run_->takePlacementBonus() : 0);
-    discardsLeft_ = kMaxDiscards;
+    // Сброс лимитов. Говорящий ворон даёт +1 размещение на этот этаж;
+    // бонусы Наследия («Мастер-строитель», «Запасная колода») действуют на всех этажах.
+    placementsLeft_ = profile_.meta.buildPlacements(run_ ? run_->takePlacementBonus() : 0);
+    discardsLeft_ = profile_.meta.buildDiscards();
     selected_ = 0;
 
     screen_ = Screen::Build;
@@ -816,6 +817,9 @@ void Game::update(float dt) {
             displayFadeDir_ = 0;
         }
     }
+
+    // Alt+Tab в полноэкранном режиме: без фокуса окно перестаёт быть «поверх всех».
+    updateFullscreenTopmost();
 
     // Окно подтверждения новой игры — модальное: остальной ввод заблокирован.
     if (newGameConfirm_) {

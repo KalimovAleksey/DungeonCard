@@ -79,9 +79,15 @@ if(DC_BUILD_GAME)
     src/game/screens/BossReward.cpp
     src/game/dev/DevPanel.cpp)
 
-  add_executable(DungeonCards src/main.cpp ${DC_GAME_SOURCES})
+  add_executable(DungeonCards WIN32 src/main.cpp ${DC_GAME_SOURCES})
   source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX "src" FILES src/main.cpp ${DC_GAME_SOURCES})
   target_link_libraries(DungeonCards PRIVATE dc_core ${DC_RAYLIB_TARGET})
+  # На MSVC WIN32-подсистема ищет WinMain; у нас обычный main(), поэтому явно
+  # указываем точку входа CRT. Так у игры нет отдельного окна консоли, которое
+  # попадало в Alt+Tab и мешало переключиться на другое приложение.
+  if(MSVC)
+    target_link_options(DungeonCards PRIVATE /ENTRY:mainCRTStartup)
+  endif()
 
   # assets/ рядом с exe (там можно положить font.ttf с кириллицей)
   add_custom_command(TARGET DungeonCards POST_BUILD

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <string>
 #include <vector>
@@ -34,6 +35,8 @@ const UpgradeInfo& upgradeInfo(int upgrade);
 
 constexpr int kBaseReviveCost = 75;     // полная цена гарантированного воскрешения за монеты
 constexpr int kBaseRestHealPct = 40;    // лечение на привале
+constexpr int kBasePlacements = 12;     // комнат за этаж без «Мастера-строителя»
+constexpr int kBaseDiscards = 4;        // сбросов карт за этаж без «Запасной колоды»
 
 struct Meta {
     std::array<int, kUpgradeCount> level{};
@@ -47,6 +50,10 @@ struct Meta {
     int provisions() const { return level[UpProvisions]; }   // стартовые зелья т1: 1 или 2
     int extraPlacements() const { return level[UpBuilder]; }
     int extraDiscards() const { return level[UpReserve]; }
+    // Единый расчёт лимитов строительства: база + Наследие + бонус ворона.
+    // Используется и при старте забега, и при переходе на следующий этаж.
+    int buildPlacements(int ravenBonus = 0) const { return kBasePlacements + extraPlacements() + std::max(0, ravenBonus); }
+    int buildDiscards() const { return kBaseDiscards + extraDiscards(); }
     int restHealPct() const { return kBaseRestHealPct + 5 * level[UpCamp]; }
     int reviveCoinCost() const;
 
