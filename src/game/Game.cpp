@@ -950,6 +950,11 @@ void Game::update(float dt) {
         saveScreen_ = screen_;
     }
 
+    // Перетаскивание не переживает смену экрана: если отпускание осталось
+    // необработанным, просто сбрасываем «взятую» карту или предмет.
+    if (dragActive() && !IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !IsMouseButtonReleased(MOUSE_BUTTON_LEFT))
+        clearDrag();
+
     // Артефакты в забеге тратятся и добываются внутри Run; профиль должен
     // следовать за ними, иначе покупка подкласса «увидит» устаревший остаток.
     if (run_ && screen_ == Screen::Run) syncArtifactsFromRun(true);

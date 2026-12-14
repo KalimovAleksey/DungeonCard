@@ -29,6 +29,10 @@ inline constexpr int kCardH = 100;
 inline constexpr int kCardY = 600;
 inline constexpr int kCardGap = 6;
 
+// Перетаскивание мышью: пока курсор не ушёл дальше этого порога, нажатие
+// считается обычным кликом (иначе дрожание руки мешало бы выбирать карты).
+inline constexpr float kDragThreshold = 6.f;
+
 // Темп боя и анимаций.
 inline constexpr float kCombatStep = 0.70f;
 inline constexpr float kSpeeds[] = {0.5f, 1.f, 2.f, 4.f, 10.f};
@@ -137,12 +141,18 @@ inline const R kRaceNextBtn{690, 660, 420, 44};
 
 // Торговец и кузница.
 inline R restockButton() { return {kGridX + 290, kGridY + 10, 260, 36}; }
-inline R sellButton() { return {kGridX + 430, kGridY + 10, 290, 34}; }
+inline R sellButton() { return {kGridX + 360, kGridY + 10, 220, 34}; }
+inline R shopLeaveButton() { return {kGridX + kArenaW - 150, kGridY + kArenaH - 46, 138, 34}; }
 inline R forgeCell(int i) {
     R r = bagCell(i);
     r.y += 20;
     return r;
 }
 inline R forgeButton() { return {kGridX + 388, kGridY + 432, 304, 50}; }
+inline R forgeLeaveButton() { return {kGridX + 12, kGridY + kArenaH - 46, 138, 34}; }
+
+// Кнопки инвентаря в походе.
+inline R invToggleButton() { return {kPanelX + kPanelW - 148, 184, 140, 32}; }
+inline R invCloseButton() { return {kGridX + kArenaW - 148, kGridY + 10, 136, 32}; }
 
 }  // namespace dc::ui

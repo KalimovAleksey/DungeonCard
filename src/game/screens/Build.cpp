@@ -32,6 +32,38 @@ bool Game::cellAtMouse(Vec2i& out) const {
     return dungeon_.inBounds(out);
 }
 
+void Game::placeSelectedAt(Vec2i cell) {
+    Slot& s = activeSlot();
+    if (!s.has) return;
+    switch (dungeon_.check(s.card, cell)) {
+        case Dungeon::PlaceResult::Ok: {
+            const bool wasBoss = bossSelected_;
+            dungeon_.place(s.card, cell);
+            --placementsLeft_;
+            if (wasBoss) {
+                bossSlot_.has = false;
+                bossSelected_ = false;
+            } else {
+                refill(s);
+            }
+            setMessage(dungeon_.hasBoss() ? "Босс на месте! Enter - начать поход." : "Комната размещена.", false);
+            afterBuildAction();
+            break;
+        }
+        case Dungeon::PlaceResult::Occupied:
+            setMessage("Клетка занята.", true);
+            break;
+        case Dungeon::PlaceResult::NoConnection:
+            setMessage("Нужна стыковка: дверь к двери соседней комнаты.", true);
+            break;
+        case Dungeon::PlaceResult::ShopOnly:
+            setMessage("Торговец ещё не подключён: комната должна стыковаться и с подземельем, и с дверью торговца.", true);
+            break;
+        default:
+            break;
+    }
+}
+
 void Game::updateBuild() {
     if (IsKeyPressed(KEY_ONE)) { selected_ = 0; bossSelected_ = false; }
     if (IsKeyPressed(KEY_TWO)) { selected_ = 1; bossSelected_ = false; }
@@ -40,18 +72,29 @@ void Game::updateBuild() {
     if (IsKeyPressed(KEY_FIVE) && bossSlot_.has) bossSelected_ = true;
 
     Vector2 m = mouse();
-    bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     const int bossX = kGridX + kHand * (kCardW + kCardGap) + kCardGap;
-    if (bossSlot_.has && click && inRect(m, bossX, kCardY, kCardW, kCardH)) {
-        bossSelected_ = true;
-        return;
-    }
-    for (int i = 0; i < kHand; ++i) {
-        int x = kGridX + i * (kCardW + kCardGap);
-        if (click && inRect(m, x, kCardY, kCardW, kCardH)) {
-            selected_ = i;
-            bossSelected_ = false;
-            return;
+    const bool pressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    const bool released = IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+    if (dragActive() && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) updateDragMove();
+
+    // Нажатие только запоминает, что взяли: выбор карты применяется сразу,
+    // а постановка — на отпускании. Так работают и клик, и перетаскивание.
+    if (pressed) {
+        if (bossSlot_.has && inRect(m, bossX, kCardY, kCardW, kCardH)) {
+            bossSelected_ = true;
+            beginDrag(DragKind::BossCard, -1, m);
+        } else {
+            bool picked = false;
+            for (int i = 0; i < kHand && !picked; ++i) {
+                const int x = kGridX + i * (kCardW + kCardGap);
+                if (!inRect(m, x, kCardY, kCardW, kCardH)) continue;
+                selected_ = i;
+                bossSelected_ = false;
+                beginDrag(DragKind::HandCard, i, m);
+                picked = true;
+            }
+            Vec2i cell;
+            if (!picked && cellAtMouse(cell)) beginDrag(DragKind::Grid, -1, m);
         }
     }
 
@@ -80,36 +123,13 @@ void Game::updateBuild() {
         return;
     }
 
+    if (!released) return;
+
+    const bool fromCard = drag_.kind == DragKind::HandCard || drag_.kind == DragKind::BossCard;
+    const bool fromGrid = drag_.kind == DragKind::Grid;
     Vec2i cell;
-    if (click && s.has && cellAtMouse(cell)) {
-        switch (dungeon_.check(s.card, cell)) {
-            case Dungeon::PlaceResult::Ok: {
-                const bool wasBoss = bossSelected_;
-                dungeon_.place(s.card, cell);
-                --placementsLeft_;
-                if (wasBoss) {
-                    bossSlot_.has = false;
-                    bossSelected_ = false;
-                } else {
-                    refill(s);
-                }
-                setMessage(dungeon_.hasBoss() ? "Босс на месте! Enter - начать поход." : "Комната размещена.", false);
-                afterBuildAction();
-                break;
-            }
-            case Dungeon::PlaceResult::Occupied:
-                setMessage("Клетка занята.", true);
-                break;
-            case Dungeon::PlaceResult::NoConnection:
-                setMessage("Нужна стыковка: дверь к двери соседней комнаты.", true);
-                break;
-            case Dungeon::PlaceResult::ShopOnly:
-                setMessage("Торговец ещё не подключён: комната должна стыковаться и с подземельем, и с дверью торговца.", true);
-                break;
-            default:
-                break;
-        }
-    }
+    if ((fromCard || fromGrid) && activeSlot().has && cellAtMouse(cell)) placeSelectedAt(cell);
+    clearDrag();
 }
 
 void Game::drawBuild() {
@@ -192,33 +212,13 @@ void Game::drawBuild() {
 
     drawText("УПРАВЛЕНИЕ", kPanelX, y, 18, kAccent);
     y += 24;
-    const char* keys[] = {"1-5 / клик - выбрать карту (5 - босс)", "R / ПКМ / колесо - повернуть", "ЛКМ по сетке - поставить",
-                          "D - сбросить карту (босса нельзя)", "Enter - начать поход (босс должен быть на месте)",
+    const char* keys[] = {"1-5 / клик - выбрать карту (5 - босс)", "R / ПКМ / колесо - повернуть",
+                          "ЛКМ по сетке - поставить (или перетащи карту)", "D - сбросить карту (босса нельзя)",
+                          "Enter - начать поход (босс должен быть на месте)",
                           "N - новая игра (с подтверждением), Esc - меню"};
     for (const char* k : keys) {
         drawText(k, kPanelX, y, 16, kText);
         y += 20;
-    }
-    y += 14;
-
-    drawText("КОМНАТЫ", kPanelX, y, 18, kAccent);
-    y += 24;
-    RoomType types[] = {RoomType::Combat, RoomType::Treasure, RoomType::Trap, RoomType::Rest, RoomType::Shop, RoomType::Forge, RoomType::Boss};
-    for (RoomType t : types) {
-        DrawRectangle(kPanelX, static_cast<int>(y) + 2, 14, 14, roomColor(t));
-        drawText(fmt("%s - %s", roomTypeName(t), roomTypeHint(t)), kPanelX + 22.f, y, 15, kText);
-        y += 20;
-    }
-    y += 6;
-    drawText("Звёзды = сложность. Сложнее комната - ценнее добыча.", kPanelX, y, 14, kDim);
-    y += 20;
-    for (const auto& l : wrap("ЭЛИТА (со 2 этажа): элитный маг, вор и двое телохранителей. Каждый слабее босса, но бой тяжелее обычного. Награда выше.", kPanelW, 14)) {
-        drawText(l, kPanelX, y, 14, kBad);
-        y += 17;
-    }
-    for (const auto& l : wrap("Торговец уже стоит у края карты, но не подключён: поставь комнату, стыкующуюся и с подземельем, и с его дверью.", kPanelW, 14)) {
-        drawText(l, kPanelX, y, 14, roomColor(RoomType::Shop));
-        y += 17;
     }
 
     std::string squad = "Отряд: ";
@@ -233,6 +233,8 @@ void Game::drawBuild() {
         drawText(l, kPanelX, sy, 15, kDim);
         sy += 18;
     }
+
+    drawDragGhost();
 }
 
 }  // namespace dc

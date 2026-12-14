@@ -159,6 +159,7 @@ private:
     // --- строительство подземелья (screens/Build.cpp)
     void updateBuild();
     bool cellAtMouse(Vec2i& out) const;
+    void placeSelectedAt(Vec2i cell);
     void drawBuild();
 
     // --- поход и бой (screens/Run.cpp, screens/Combat.cpp)
@@ -187,6 +188,28 @@ private:
     // --- инвентарь (screens/Inventory.cpp)
     void updateInventory();
     void drawInventory();
+
+    // --- перетаскивание мышью (ui/DragDrop.cpp)
+    // Нажатие запоминает источник, отпускание выполняет действие. Если курсор
+    // ушёл дальше kDragThreshold, это перетаскивание, а не клик: тогда предмет
+    // или карта «переезжает» в цель под курсором.
+    enum class DragKind { None, HandCard, BossCard, Grid, BagItem, EquipItem };
+    struct DragState {
+        DragKind kind = DragKind::None;
+        int index = -1;                    // карта руки или индекс в рюкзаке
+        int hero = -1;                     // герой для надетого предмета
+        ItemKind slot = ItemKind::Weapon;  // слот надетого предмета
+        Vector2 start{0, 0};               // точка нажатия в логических координатах
+        bool moved = false;                // порог перетаскивания пройден
+    };
+    DragState drag_;
+    bool dragActive() const { return drag_.kind != DragKind::None; }
+    void beginDrag(DragKind kind, int index, Vector2 at, int hero = -1, ItemKind slot = ItemKind::Weapon);
+    void updateDragMove();
+    void clearDrag() { drag_ = DragState{}; }
+    bool bagAreaAt(Vector2 m) const;   // курсор над сеткой рюкзака
+    const Item* draggingItem() const;  // предмет «в руке» или nullptr
+    void drawDragGhost() const;
 
     // --- торговец (screens/Shop.cpp)
     void updateShop();

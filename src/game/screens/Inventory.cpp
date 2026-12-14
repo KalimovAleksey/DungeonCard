@@ -7,6 +7,7 @@ namespace dc {
 using namespace ui;
 
 // Инвентарь: надеть, снять, выпить зелье или продать предмет.
+// Предметы можно перетаскивать мышью: зажать, перенести, отпустить.
 
 namespace {
 
@@ -18,12 +19,24 @@ bool slotLocked(const Hero& h, ItemKind k) {
            (raceBansArmor(h.race) && k == ItemKind::Armor);
 }
 
+const char* slotLockedMsg(const Hero& h) {
+    return h.role == Role::Monk ? "Монах не носит оружие и броню - только реликвию."
+                                : "Эта раса не носит броню.";
+}
+
 }  // namespace
 
 void Game::updateInventory() {
     const Party& p = run_->party();
     Vector2 m = mouse();
-    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) invSel_ = -1;
+    const bool pressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    const bool released = IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+
+    if (dragActive() && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) updateDragMove();
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
+        invSel_ = -1;
+        clearDrag();
+    }
     if (invSel_ >= static_cast<int>(p.bag.size())) invSel_ = -1;
 
     // У торговца можно продать выбранную вещь за половину стоимости.
@@ -37,52 +50,175 @@ void Game::updateInventory() {
         }
     };
     if (canSell && IsKeyPressed(KEY_S)) sellSelected();
-    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
-    if (canSell && inR(m, sellButton())) {
-        sellSelected();
+
+    auto equipAt = [&](int bagIndex, int heroIndex, int slotIndex) {
+        if (bagIndex < 0 || bagIndex >= static_cast<int>(p.bag.size())) return;
+        const Item it = p.bag[bagIndex];
+        if (it.kind != kSlotKinds[slotIndex]) {
+            invMsg_ = fmt("Это %s - ему нужен другой слот.", itemKindName(it.kind));
+        } else if (slotLocked(p.heroes[heroIndex], kSlotKinds[slotIndex])) {
+            invMsg_ = slotLockedMsg(p.heroes[heroIndex]);
+        } else if (run_->equipItem(bagIndex, heroIndex)) {
+            invSel_ = -1;
+            invMsg_ = "Надето.";
+        } else {
+            invMsg_ = "Павший герой не может носить снаряжение.";
+        }
+    };
+    auto potionAt = [&](int bagIndex, int heroIndex) {
+        if (bagIndex < 0 || bagIndex >= static_cast<int>(p.bag.size())) return;
+        if (run_->usePotion(bagIndex, heroIndex)) {
+            invSel_ = -1;
+            invMsg_ = "Зелье выпито.";
+        } else {
+            invMsg_ = "Зелье не нужно: герой здоров или пал.";
+        }
+    };
+    auto unequipAt = [&](int heroIndex, int slotIndex) {
+        if (run_->unequipItem(heroIndex, kSlotKinds[slotIndex])) invMsg_ = "Снято в рюкзак.";
+    };
+
+    // Нажатие только запоминает источник: клик и перетаскивание различаются
+    // на отпускании по пройденному расстоянию. Кнопка «Продать» и карточка
+    // героя срабатывают сразу: с них нечего перетаскивать.
+    if (pressed) {
+        if (inR(m, invCloseButton())) {
+            invOpen_ = false;
+            invSel_ = -1;
+            invMsg_.clear();
+            clearDrag();
+            return;
+        }
+        if (canSell && inR(m, sellButton())) {
+            sellSelected();
+            return;
+        }
+        for (int i = 0; i < static_cast<int>(p.bag.size()) && i < kBagCells; ++i) {
+            if (inR(m, bagCell(i))) {
+                beginDrag(DragKind::BagItem, i, m);
+                return;
+            }
+        }
+        for (int h = 0; h < static_cast<int>(p.heroes.size()) && h < kMaxRoster; ++h) {
+            for (int k = 0; k < 3; ++k) {
+                if (!inR(m, slotRect(h, k))) continue;
+                beginDrag(DragKind::EquipItem, k, m, h, kSlotKinds[k]);
+                return;
+            }
+            if (invSel_ >= 0 && inR(m, heroPanel(h)) && p.bag[invSel_].kind == ItemKind::Potion) {
+                potionAt(invSel_, h);
+                return;
+            }
+        }
+        return;
+    }
+    if (!released || !dragActive()) return;
+
+    const DragKind source = drag_.kind;
+
+    if (!drag_.moved) {
+        // --- обычный клик: прежнее поведение ---
+        for (int i = 0; i < static_cast<int>(p.bag.size()) && i < kBagCells; ++i) {
+            if (!inR(m, bagCell(i))) continue;
+            invSel_ = (invSel_ == i) ? -1 : i;
+            invMsg_.clear();
+            clearDrag();
+            return;
+        }
+        for (int h = 0; h < static_cast<int>(p.heroes.size()) && h < kMaxRoster; ++h) {
+            for (int k = 0; k < 3; ++k) {
+                if (!inR(m, slotRect(h, k))) continue;
+                if (invSel_ >= 0) {
+                    equipAt(invSel_, h, k);
+                } else if (p.heroes[h].slot(kSlotKinds[k])) {
+                    unequipAt(h, k);
+                }
+                clearDrag();
+                return;
+            }
+        }
+        clearDrag();
         return;
     }
 
-    for (int i = 0; i < static_cast<int>(p.bag.size()) && i < kBagCells; ++i) {
-        if (inR(m, bagCell(i))) {
-            invSel_ = (invSel_ == i) ? -1 : i;
-            invMsg_.clear();
+    // --- перетаскивание: источник определяет, что делать с целью ---
+    if (source == DragKind::BagItem) {
+        const int bi = drag_.index;
+        if (bi < 0 || bi >= static_cast<int>(p.bag.size())) {
+            clearDrag();
             return;
         }
-    }
-    for (int h = 0; h < static_cast<int>(p.heroes.size()) && h < kMaxRoster; ++h) {
-        for (int k = 0; k < 3; ++k) {
-            if (!inR(m, slotRect(h, k))) continue;
-            if (invSel_ >= 0) {
-                const Item it = p.bag[invSel_];
-                if (it.kind != kSlotKinds[k]) {
-                    invMsg_ = fmt("Это %s - ему нужен другой слот.", itemKindName(it.kind));
-                } else if (slotLocked(p.heroes[h], kSlotKinds[k])) {
-                    invMsg_ = p.heroes[h].role == Role::Monk
-                                  ? "Монах не носит оружие и броню - только реликвию."
-                                  : "Эта раса не носит броню.";
-                } else if (run_->equipItem(invSel_, h)) {
-                    invSel_ = -1;
-                    invMsg_ = "Надето.";
-                } else {
-                    invMsg_ = "Павший герой не может носить снаряжение.";
-                }
-            } else if (p.heroes[h].slot(kSlotKinds[k])) {
-                run_->unequipItem(h, kSlotKinds[k]);
-                invMsg_ = "Снято в рюкзак.";
-            }
-            return;
-        }
-        if (invSel_ >= 0 && inR(m, heroPanel(h)) && p.bag[invSel_].kind == ItemKind::Potion) {
-            if (run_->usePotion(invSel_, h)) {
+        // Рюкзак -> кнопка «Продать».
+        if (run_->inShopRoom() && inR(m, sellButton())) {
+            const int price = itemSellPrice(p.bag[bi]);
+            if (run_->sellItem(bi)) {
+                invMsg_ = fmt("Продано: +%d монет.", price);
                 invSel_ = -1;
-                invMsg_ = "Зелье выпито.";
-            } else {
-                invMsg_ = "Зелье не нужно: герой здоров или пал.";
             }
+            clearDrag();
             return;
         }
+        // Рюкзак -> слот снаряжения героя.
+        for (int h = 0; h < static_cast<int>(p.heroes.size()) && h < kMaxRoster; ++h) {
+            for (int k = 0; k < 3; ++k) {
+                if (!inR(m, slotRect(h, k))) continue;
+                equipAt(bi, h, k);
+                clearDrag();
+                return;
+            }
+            // Рюкзак -> карточка героя: зелье.
+            if (inR(m, heroPanel(h)) && p.bag[bi].kind == ItemKind::Potion) {
+                potionAt(bi, h);
+                clearDrag();
+                return;
+            }
+        }
+        // Отпустили мимо цели: предмет просто остаётся выбранным, ничего не теряется.
+        invSel_ = bi;
+        invMsg_.clear();
+        clearDrag();
+        return;
     }
+
+    if (source == DragKind::EquipItem) {
+        const int fromH = drag_.hero, fromK = drag_.index;
+        if (fromH < 0 || fromH >= static_cast<int>(p.heroes.size()) || fromK < 0 || fromK >= 3) {
+            clearDrag();
+            return;
+        }
+        if (!p.heroes[fromH].slot(kSlotKinds[fromK])) {
+            clearDrag();
+            return;
+        }
+        // Надетое -> слот другого героя: передать предмет.
+        for (int h = 0; h < static_cast<int>(p.heroes.size()) && h < kMaxRoster; ++h) {
+            for (int k = 0; k < 3; ++k) {
+                if (!inR(m, slotRect(h, k))) continue;
+                if (h == fromH && k == fromK) {
+                    clearDrag();
+                    return;
+                }
+                if (kSlotKinds[k] != kSlotKinds[fromK]) {
+                    invMsg_ = "Предмет не подходит к этому слоту.";
+                } else if (slotLocked(p.heroes[h], kSlotKinds[k])) {
+                    invMsg_ = slotLockedMsg(p.heroes[h]);
+                } else if (!p.heroes[h].alive()) {
+                    invMsg_ = "Павший герой не может носить снаряжение.";
+                } else if (run_->unequipItem(fromH, kSlotKinds[fromK])) {
+                    const int idx = static_cast<int>(p.bag.size()) - 1;
+                    if (run_->equipItem(idx, h)) invMsg_ = "Снаряжение передано.";
+                }
+                clearDrag();
+                return;
+            }
+        }
+        // Надетое -> рюкзак: снять.
+        if (bagAreaAt(m)) unequipAt(fromH, fromK);
+        clearDrag();
+        return;
+    }
+
+    clearDrag();
 }
 
 void Game::drawInventory() {
@@ -92,10 +228,15 @@ void Game::drawInventory() {
     DrawRectangle(kGridX, kGridY, kArenaW, kArenaH, tex("backgrounds/arena.png") ? Color{12, 13, 18, 170} : Color{22, 24, 30, 255});
     DrawRectangleLines(kGridX, kGridY, kArenaW, kArenaH, kAccent);
     drawText("ИНВЕНТАРЬ", kGridX + 16.f, kGridY + 10.f, 26, kAccent);
-    drawText("[I] закрыть", kGridX + 210.f, kGridY + 16.f, 15, kDim);
+    const R cb = invCloseButton();
+    const bool closeHover = inR(m, cb);
+    DrawRectangle(cb.x, cb.y, cb.w, cb.h, closeHover ? Color{62, 40, 40, 255} : kPanel);
+    DrawRectangleLines(cb.x, cb.y, cb.w, cb.h, closeHover ? kBad : kGridLine);
+    drawTextCentered("Закрыть (I)", cb.x + cb.w / 2.f, cb.y + 8.f, 14, closeHover ? kText : kDim);
     drawText(fmt("Рюкзак (%d/%d)", static_cast<int>(p.bag.size()), kBagCells), kGridX + 12.f, kGridY + 54.f, 17, kText);
 
     const Item* selItem = (invSel_ >= 0 && invSel_ < static_cast<int>(p.bag.size())) ? &p.bag[invSel_] : nullptr;
+    const Item* dragItem = (dragActive() && drag_.moved) ? draggingItem() : nullptr;
     const Item* hoverItem = nullptr;
 
     for (int i = 0; i < kBagCells; ++i) {
@@ -109,7 +250,9 @@ void Game::drawInventory() {
     for (int h = 0; h < static_cast<int>(p.heroes.size()) && h < kMaxRoster; ++h) {
         const Hero& hero = p.heroes[h];
         const R pr = heroPanel(h);
-        const bool potionTarget = selItem && selItem->kind == ItemKind::Potion && hero.alive() && hero.hp < hero.maxHp;
+        const bool potionTarget = hero.alive() && hero.hp < hero.maxHp &&
+                                  ((selItem && selItem->kind == ItemKind::Potion) ||
+                                   (dragItem && dragItem->kind == ItemKind::Potion));
         DrawRectangle(pr.x, pr.y, pr.w, pr.h, kPanel);
         DrawRectangleLines(pr.x, pr.y, pr.w, pr.h, potionTarget ? kGood : kGridLine);
         drawIconBox(heroArt(hero.role), "", hero.alive() ? roleColor(hero.role) : Color{70, 70, 78, 255}, firstGlyph(hero.name),
@@ -127,7 +270,9 @@ void Game::drawInventory() {
             const R sr = slotRect(h, k);
             const auto& item = hero.slot(kSlotKinds[k]);
             const bool locked = slotLocked(hero, kSlotKinds[k]);
-            const bool fits = selItem && selItem->kind == kSlotKinds[k] && hero.alive() && !locked;
+            const bool dragFits = dragItem && dragItem->kind == kSlotKinds[k] && hero.alive() && !locked &&
+                                  !(drag_.kind == DragKind::EquipItem && drag_.hero == h && drag_.index == k);
+            const bool fits = (selItem && selItem->kind == kSlotKinds[k] && hero.alive() && !locked) || dragFits;
             const bool hover = inR(m, sr);
             if (hover && item) hoverItem = &*item;
             drawEquipSlot(sr.x, sr.y, sr.w, kSlotKinds[k], item, fits, hover, locked);
@@ -142,7 +287,7 @@ void Game::drawInventory() {
         for (const auto& l : wrap(fmt("%s - %s ур.%d: %s", selItem->name.c_str(), itemKindName(selItem->kind), selItem->tier,
                                       itemBonusText(*selItem).c_str()), 335.f, 14)) {
             drawText(l, kGridX + 12.f, ty, 14, kAccent);
-            ty += 17;
+            ty += 17.f;
         }
     }
     if (run_->inShopRoom()) {
@@ -156,11 +301,12 @@ void Game::drawInventory() {
     }
     if (!invMsg_.empty()) drawText(invMsg_, kGridX + 12.f, kGridY + 526.f, 14, kGood);
     drawText(run_->inShopRoom()
-                 ? "Ячейка -> слот героя: надеть. Надетое: клик - снять. S - продать. ПКМ - отмена."
-                 : "Ячейка -> слот героя: надеть. Надетое: клик - снять. ПКМ - отмена.",
+                 ? "Предмет: клик или перетащи в слот. Надетое: клик - снять, перетащи в рюкзак. S - продать. ПКМ - отмена."
+                 : "Предмет: клик или перетащи в слот. Надетое: клик - снять, перетащи в рюкзак. ПКМ - отмена.",
              kGridX + 12.f, kGridY + 542.f, 11, kDim);
 
-    if (hoverItem) drawItemTooltip(*hoverItem, m);
+    if (hoverItem && !dragItem) drawItemTooltip(*hoverItem, m);
+    drawDragGhost();
 }
 
 }  // namespace dc

@@ -14,6 +14,11 @@ void Game::updateShop() {
         shopMsg_.clear();
         return;
     }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && inR(m, shopLeaveButton())) {
+        run_->leaveShop();
+        shopMsg_.clear();
+        return;
+    }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && inR(m, restockButton())) {
         if (run_->restockShop()) {
             shopMsg_ = fmt("Ассортимент обновлён: -%d монет.", Run::kShopRestockCost);
@@ -90,7 +95,12 @@ void Game::drawShop() {
         }
     }
     if (!shopMsg_.empty()) drawText(shopMsg_, kGridX + 22.f, kGridY + 478.f, 16, kAccent);
-    drawTextCentered("Enter - уйти     I - инвентарь (надеть покупки)", kGridX + kArenaW / 2.f, kGridY + kArenaH - 34.f, 18, kAccent);
+    const R lb = shopLeaveButton();
+    const bool leaveHover = inR(m, lb);
+    DrawRectangle(lb.x, lb.y, lb.w, lb.h, leaveHover ? Color{52, 54, 64, 255} : kPanel);
+    DrawRectangleLines(lb.x, lb.y, lb.w, lb.h, leaveHover ? kAccent : kGridLine);
+    drawTextCentered("Уйти", lb.x + lb.w / 2.f, lb.y + 9.f, 15, leaveHover ? kText : kDim);
+    drawTextCentered("I - инвентарь (надеть покупки)", kGridX + kArenaW / 2.f - 60.f, kGridY + kArenaH - 34.f, 16, kDim);
     if (hoverItem) drawItemTooltip(*hoverItem, m);
 }
 

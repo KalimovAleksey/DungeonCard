@@ -67,6 +67,11 @@ void Game::updateForge() {
     if (IsKeyPressed(KEY_ENTER)) { tryUpgrade(); return; }
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
 
+    if (inR(m, forgeLeaveButton())) {
+        run_->leaveForge();
+        forgeMsg_.clear();
+        return;
+    }
     if (inR(m, forgeButton())) { tryUpgrade(); return; }
     for (int i = 0; i < static_cast<int>(bag.size()) && i < kBagCells; ++i) {
         if (!inR(m, forgeCell(i))) continue;
@@ -215,7 +220,12 @@ void Game::drawForge() {
         drawText(forgeMsg_, px + 16.f, py + 400.f, 13, col);
     }
     drawTextCentered("Клик по вещи - выбрать   кнопка/Enter - улучшить   Esc - уйти   I - инвентарь",
-                     kGridX + kArenaW / 2.f, kGridY + kArenaH - 34.f, 14, kDim);
+                     kGridX + kArenaW / 2.f - 60.f, kGridY + kArenaH - 34.f, 14, kDim);
+    const R lb = forgeLeaveButton();
+    const bool leaveHover = inR(m, lb);
+    DrawRectangle(lb.x, lb.y, lb.w, lb.h, leaveHover ? Color{52, 54, 64, 255} : kPanel);
+    DrawRectangleLines(lb.x, lb.y, lb.w, lb.h, leaveHover ? kAccent : kGridLine);
+    drawTextCentered("Уйти", lb.x + lb.w / 2.f, lb.y + 9.f, 15, leaveHover ? kText : kDim);
 
     // Подсказка рисуется последней - иначе ячейки ниже перекрывают её.
     if (hoverItem) drawItemTooltip(*hoverItem, m);

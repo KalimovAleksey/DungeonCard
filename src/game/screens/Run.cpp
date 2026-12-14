@@ -44,13 +44,20 @@ void Game::updateRun(float dt) {
     }
     inRest_ = false;
 
-    // инвентарь: I / Tab (вне боя и на карточке босса)
-    if ((IsKeyPressed(KEY_I) || IsKeyPressed(KEY_TAB)) && run_->canManage()) {
+    // Инвентарь: I / Tab или кнопка на карте (кнопка только открывает,
+    // закрытие - кнопкой внутри инвентаря, чтобы не ловить клики под оверлеем).
+    const bool invToggleClick = run_->canManage() && !invOpen_ &&
+                                IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && inR(mouse(), invToggleButton());
+    if (((IsKeyPressed(KEY_I) || IsKeyPressed(KEY_TAB)) || invToggleClick) && run_->canManage()) {
         invOpen_ = !invOpen_;
         invSel_ = -1;
         invMsg_.clear();
+        clearDrag();
     }
-    if (!run_->canManage()) invOpen_ = false;
+    if (!run_->canManage()) {
+        invOpen_ = false;
+        clearDrag();
+    }
 
     // после боя: показ закрывается сам, а найденная добыча сразу открывает инвентарь
     if (run_->phase() == RunPhase::Exploring && run_->combat() && !run_->finished()) {
@@ -67,6 +74,7 @@ void Game::updateRun(float dt) {
         invOpen_ = true;
         invSel_ = -1;
         invMsg_ = "Найдена добыча! Раздай предметы героям.";
+        clearDrag();
     }
 
     switch (run_->phase()) {
@@ -168,7 +176,7 @@ void Game::drawRunView() {
         }
     }
 
-    drawText(fmt("Рюкзак: %d предм.   Зелий: %d   Монеты: %d   [I] - инвентарь", static_cast<int>(r.party().bag.size()),
+    drawText(fmt("Рюкзак: %d предм.   Зелий: %d   Монеты: %d", static_cast<int>(r.party().bag.size()),
                  r.party().potionCount(), r.party().coins), kGridX, kCardY - 14.f, 16, r.hasNewLoot() ? kAccent : kDim);
 
     // Постоянная подсказка по клавишам: W/A/S/D шаг, I инвентарь, T торговать, G кузница, Esc меню.
@@ -242,6 +250,15 @@ void Game::drawRunView() {
     for (const auto& l : lines) {
         drawText(l, kPanelX, ly2, 15, kText);
         ly2 -= 18;
+    }
+
+    // Кнопка открытия инвентаря внизу карты (закрытие - кнопкой внутри окна).
+    if (run_->canManage() && !invOpen_) {
+        const R ib = invToggleButton();
+        const bool hover = inR(mouse(), ib);
+        DrawRectangle(ib.x, ib.y, ib.w, ib.h, hover ? Color{52, 54, 66, 245} : Color{34, 36, 46, 235});
+        DrawRectangleLines(ib.x, ib.y, ib.w, ib.h, hover ? kAccent : kGridLine);
+        drawTextCentered("Инвентарь (I)", ib.x + ib.w / 2.f, ib.y + 8.f, 14, hover ? kText : kDim);
     }
 
     const char* hint = r.phase() == RunPhase::Fighting ? "Пробел - пауза   Вверх/Вниз - скорость боя   Esc - меню"

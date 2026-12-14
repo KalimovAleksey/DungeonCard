@@ -65,6 +65,7 @@ if(DC_BUILD_GAME)
     src/game/Display.cpp
     src/game/ui/Theme.cpp
     src/game/ui/Widgets.cpp
+    src/game/ui/DragDrop.cpp
     src/game/screens/Menu.cpp
     src/game/screens/Meta.cpp
     src/game/screens/HeroSelect.cpp
