@@ -87,6 +87,8 @@ std::vector<AssetSpec> assetManifest() {
     for (int i = 0; i < 9; ++i)
         add(enemyArt(enemyKeys[i]), 128, 128, "Враги", std::string("Враг: ") + enemyNames[i] + ". Лицом влево");
     add(enemyArt("skeleton_minion"), 128, 128, "Враги", "Скелет, призванный некромантом. Лицом влево");
+    add(enemyArt("elite_mage"), 128, 128, "Враги", "Элитный маг из элитного боя. Лицом влево");
+    add(enemyArt("elite_thief"), 128, 128, "Враги", "Элитный вор из элитного боя. Лицом влево");
 
     // предметы
     const char* tierNames[4] = {"ур.1", "ур.2", "ур.3", "ур.4"};

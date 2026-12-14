@@ -218,6 +218,11 @@ void Game::drawRoom(int px, int py, int cell, const Card& c, bool labels, float 
     if (labels) {
         const float nameSize = textWidth(roomTypeName(c.type), 16) > cell - 16.f ? 13.f : 16.f;
         drawTextCentered(roomTypeName(c.type), px + cell / 2.f, py + cell / 2.f - 16, nameSize, kText);
+        // Элитный бой помечаем красной рамкой и подписью, как в карточках руки.
+        if (c.type == RoomType::Combat && c.elite) {
+            DrawRectangleLines(px + 2, py + 2, cell - 4, cell - 4, kBad);
+            drawTextCentered("ЭЛИТА", px + cell / 2.f, py + cell / 2.f + 2, 12, kBad);
+        }
         // Сложность комнаты показываем золотыми звёздами, как уровень предмета.
         if (c.difficulty > 0 && c.type != RoomType::Boss) {
             const float starRadius = 5.5f;
@@ -236,7 +241,7 @@ void Game::drawGrid(bool buildMode) {
             DrawRectangleLines(px, py, kCell, kCell, kGridLine);
         }
 
-    const Slot& sel = hand_[selected_];
+    const Slot& sel = activeSlot();
     if (buildMode && sel.has) {
         for (int y = 0; y < Dungeon::Height; ++y)
             for (int x = 0; x < Dungeon::Width; ++x)

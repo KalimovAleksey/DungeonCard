@@ -1,6 +1,7 @@
 #include "Dungeon.h"
 #include <algorithm>
 #include <queue>
+#include "Boss.h"
 
 namespace dc {
 
@@ -20,7 +21,7 @@ void Dungeon::save(std::ostream& os) const {
     for (const auto& kv : rooms_) {
         const Room& r = kv.second;
         os << ' ' << r.pos.x << ' ' << r.pos.y << ' ' << static_cast<int>(r.card.type) << ' '
-           << r.card.difficulty << ' ' << static_cast<int>(r.card.doors) << ' ' << r.card.bossId << ' '
+           << r.card.difficulty << ' ' << static_cast<int>(r.card.doors) << ' ' << cardSaveVariant(r.card) << ' '
            << (r.visited ? 1 : 0) << ' ' << (r.eventUsed ? 1 : 0);
     }
     os << ' ' << (hasBoss_ ? 1 : 0) << ' ' << bossPos_.x << ' ' << bossPos_.y;
@@ -37,13 +38,20 @@ bool Dungeon::load(std::istream& is, Dungeon& out) {
     d.rooms_.clear();
     for (size_t i = 0; i < count; ++i) {
         Room r;
-        int type = 0, doors = 0, visited = 0, eventUsed = 0;
-        if (!(is >> r.pos.x >> r.pos.y >> type >> r.card.difficulty >> doors >> r.card.bossId >> visited >> eventUsed))
+        int type = 0, doors = 0, variant = -1, visited = 0, eventUsed = 0;
+        if (!(is >> r.pos.x >> r.pos.y >> type >> r.card.difficulty >> doors >> variant >> visited >> eventUsed))
             return false;
         if (!d.inBounds(r.pos)) return false;
         if (type < static_cast<int>(RoomType::Start) || type > static_cast<int>(RoomType::Event)) return false;
         r.card.type = static_cast<RoomType>(type);
+        if (r.card.type == RoomType::Boss) {
+            if (variant < 0 || variant >= kBossCount) return false;
+        } else if (variant < -1 || variant > 2) {
+            // 0..2 - элитный бой (старые сейвы различали вид элиты, новый - нет).
+            return false;
+        }
         r.card.doors = static_cast<uint8_t>(doors & 15);
+        cardApplyVariant(r.card, variant);
         r.visited = visited != 0;
         r.eventUsed = eventUsed != 0;
         d.rooms_[r.pos] = r;

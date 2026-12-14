@@ -48,8 +48,8 @@ bool Game::updateDevPanel() {
         return true;
     }
 
-    // Room buttons: только в режиме постройки заменяют тип выбранной карты в руке.
-    // Во время забега новые карты не выбираются — забег уже начат.
+    // Room buttons: только в режиме постройки заменяют тип выбранной карты
+    // (рука или слот босса). Во время забега новые карты не выбираются.
     for (int t = 0; t < 9; ++t) {
         R r{panel.x + 12 + (t % 3) * 156, panel.y + 258 + (t / 3) * 32, 144, 28};
         if (!inR(m, r)) continue;
@@ -57,13 +57,55 @@ bool Game::updateDevPanel() {
             devMsg_ = "Выбор карт доступен только при размещении подземелья.";
             return true;
         }
-        if (!hand_[selected_].has) { devMsg_ = "Выберите карту в руке."; return true; }
-        hand_[selected_].card.type = kDevRooms[t];
-        if (kDevRooms[t] == RoomType::Boss) hand_[selected_].card.difficulty = 4;
-        else if (kDevRooms[t] == RoomType::Start) hand_[selected_].card.difficulty = 0;
-        else if (hand_[selected_].card.difficulty < 1 || hand_[selected_].card.difficulty > 3)
-            hand_[selected_].card.difficulty = 1;
-        devMsg_ = fmt("Карта в руке: %s. Поставь её кликом на поле.", roomTypeName(kDevRooms[t]));
+        // Босс живёт только в отдельном слоте: иначе в руке появился бы
+        // второй босс и сломал правило «один босс на подземелье».
+        if (kDevRooms[t] == RoomType::Boss && !bossSelected_) {
+            if (bossSlot_.has) {
+                devMsg_ = "Карта босса уже в слоте [5]: выбери его.";
+            } else if (dungeon_.hasBoss()) {
+                devMsg_ = "Босс уже стоит на поле.";
+            } else {
+                // Слот опустел после теста с другой картой: вернём босса,
+                // иначе забег нельзя будет начать.
+                bossSlot_.card = makeBossCard(rng_, bossId_);
+                bossSlot_.has = true;
+                bossSelected_ = true;
+                devMsg_ = "Босс возвращён в слот [5].";
+            }
+            return true;
+        }
+        if (!activeSlot().has) { devMsg_ = "Выберите карту в руке или слот босса."; return true; }
+        Card& c = activeSlot().card;
+        c.type = kDevRooms[t];
+        c.elite = false;  // флаг элиты относится только к бою
+        if (c.type == RoomType::Boss) c.difficulty = 4;
+        else if (c.type == RoomType::Start) c.difficulty = 0;
+        else if (c.difficulty < 1 || c.difficulty > 3) c.difficulty = 1;
+        devMsg_ = fmt("Карта: %s. Поставь её кликом на поле.", roomTypeName(c.type));
+        return true;
+    }
+
+    // Элита - флаг комнаты боя, поэтому в списке типов её нет: отдельные кнопки.
+    for (int t = 0; t < 2; ++t) {
+        R r{panel.x + 12 + t * 168, panel.y + 510, 160, 30};
+        if (!inR(m, r)) continue;
+        if (screen_ != Screen::Build) {
+            devMsg_ = "Выбор карт доступен только при размещении подземелья.";
+            return true;
+        }
+        if (!activeSlot().has) { devMsg_ = "Выберите карту в руке или слот босса."; return true; }
+        Card& c = activeSlot().card;
+        if (t == 1) {  // снять элиту
+            if (!c.elite) { devMsg_ = "У выбранной карты нет элиты."; return true; }
+            c.elite = false;
+            devMsg_ = fmt("Элита снята: %s.", roomTypeName(c.type));
+        } else if (c.type != RoomType::Combat) {
+            devMsg_ = "Элита бывает только у комнаты боя.";
+        } else {
+            c.elite = true;
+            c.difficulty = std::max(2, c.difficulty);
+            devMsg_ = "Карта стала элитным боем: маг, вор и стража.";
+        }
         return true;
     }
 
@@ -135,13 +177,19 @@ void Game::drawDevPanel() {
     smallBtn({panel.x + 180, panel.y + 190, 160, 30}, "-50 золота", false, run_ != nullptr, 15);
     DrawLine(panel.x + 12, panel.y + 232, panel.x + panel.w - 12, panel.y + 232, Color{90, 60, 70, 255});
 
-    drawText("КОМНАТЫ: заменить карту в руке", panel.x + 12.f, panel.y + 238.f, 14, kDim);
-    const bool roomEnabled = screen_ == Screen::Build && hand_[selected_].has;
+    drawText("КОМНАТЫ: заменить карту (рука или слот 5)", panel.x + 12.f, panel.y + 238.f, 14, kDim);
+    const bool roomEnabled = screen_ == Screen::Build && activeSlot().has;
+    const bool bossRestore = screen_ == Screen::Build && !bossSlot_.has && !dungeon_.hasBoss();
     for (int t = 0; t < 9; ++t) {
         R r{panel.x + 12 + (t % 3) * 156, panel.y + 258 + (t / 3) * 32, 144, 28};
-        smallBtn(r, roomTypeName(kDevRooms[t]), false, roomEnabled, 14);
+        const bool bossBtn = kDevRooms[t] == RoomType::Boss;
+        smallBtn(r, roomTypeName(kDevRooms[t]), false, bossBtn ? (roomEnabled || bossRestore) : roomEnabled, 14);
     }
-    if (!roomEnabled)
+    if (!roomEnabled && screen_ == Screen::Build)
+        drawText(bossRestore ? "Выберите карту или верните босса кнопкой «БОСС»."
+                             : "Выберите карту руки или слот [5].",
+                 panel.x + 12.f, panel.y + 358.f, 12, kDim);
+    else if (!roomEnabled)
         drawText("Доступно только при размещении подземелья.", panel.x + 12.f, panel.y + 358.f, 12, kDim);
     DrawLine(panel.x + 12, panel.y + 376, panel.x + panel.w - 12, panel.y + 376, Color{90, 60, 70, 255});
 
@@ -158,6 +206,26 @@ void Game::drawDevPanel() {
     } else {
         drawText("Открой забег для действий с героями.", panel.x + 12.f, panel.y + 402.f, 14, kDim);
     }
+
+    // Элита - не тип комнаты, а флаг боя: отдельный ряд кнопок.
+    drawText("ЭЛИТА: флаг комнаты боя", panel.x + 12.f, panel.y + 490.f, 14, kDim);
+    const bool hasSel = screen_ == Screen::Build && activeSlot().has;
+    const bool combatSel = hasSel && activeSlot().card.type == RoomType::Combat;
+    const bool eliteSel = hasSel && activeSlot().card.elite;
+    const char* eliteLabels[2] = {"Сделать элитой", "Снять элиту"};
+    for (int t = 0; t < 2; ++t) {
+        R r{panel.x + 12 + t * 168, panel.y + 510, 160, 30};
+        smallBtn(r, eliteLabels[t], false, t == 1 ? eliteSel : combatSel, 14);
+    }
+    if (screen_ != Screen::Build)
+        drawText("Доступно только при размещении подземелья.", panel.x + 12.f, panel.y + 544.f, 12, kDim);
+    else if (!hasSel)
+        drawText("Выберите карту руки или слот [5].", panel.x + 12.f, panel.y + 544.f, 12, kDim);
+    else if (eliteSel)
+        drawText("Текущая карта: элитный бой (маг, вор и стража).",
+                 panel.x + 12.f, panel.y + 544.f, 12, kBad);
+    else if (!combatSel)
+        drawText("Сначала сделай карту комнатой боя.", panel.x + 12.f, panel.y + 544.f, 12, kDim);
     drawText("Ctrl+L - закрыть панель", panel.x + 12.f, panel.y + panel.h - 48.f, 13, kDim);
     if (!devMsg_.empty()) drawText(devMsg_, panel.x + 12.f, panel.y + panel.h - 26.f, 14, Color{255, 200, 160, 255});
 }

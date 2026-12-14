@@ -23,10 +23,11 @@ inline constexpr int kArenaH = 560;
 inline constexpr int kPanelX = 780;
 inline constexpr int kPanelW = 470;
 
-// Рука карт на экране строительства.
-inline constexpr int kCardW = 160;
+// Рука карт на экране строительства: 4 карты + отдельный слот босса.
+inline constexpr int kCardW = 144;
 inline constexpr int kCardH = 100;
 inline constexpr int kCardY = 600;
+inline constexpr int kCardGap = 6;
 
 // Темп боя и анимаций.
 inline constexpr float kCombatStep = 0.70f;

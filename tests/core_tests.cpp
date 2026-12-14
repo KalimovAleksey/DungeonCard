@@ -1895,17 +1895,115 @@ int main() {
 
     // --------------------------------------------------- колода и боссы
     Rng rng(42);
-    Deck deck(rng, BossDragon);
-    bool boss = false;
+    Deck deck(rng, 1);
+    bool boss = false, elite = false;
     int shops = 0, count = 0;
     while (!deck.empty()) {
         Card dc_ = deck.draw();
         ++count;
-        if (dc_.type == RoomType::Boss) { boss = true; CHECK(dc_.bossId == BossDragon); CHECK(count <= 10); }
+        if (dc_.type == RoomType::Boss) boss = true;
         if (dc_.type == RoomType::Shop) ++shops;
+        if (dc_.elite) elite = true;
     }
-    CHECK(boss);
-    CHECK(shops == 0);                                          // торговец - не карта, а ставится автоматически
+    CHECK(!boss);                                               // босс живёт в отдельном слоте
+    CHECK(!elite);                                              // на 1-м этаже элиты нет
+    CHECK(count == 28);                                         // торговец - не карта, а ставится автоматически
+    CHECK(shops == 0);
+
+    // Босс вне колоды: отдельная карта с выбранным боссом.
+    Card bossCard = makeBossCard(rng, BossDragon);
+    CHECK(bossCard.type == RoomType::Boss && bossCard.bossId == BossDragon && bossCard.difficulty == 4);
+
+    // Со 2-го этажа элита заменяет часть обычных боёв.
+    {
+        Rng eliteRng(7);
+        Deck d2(eliteRng, 2);
+        int elites = 0, combats = 0;
+        while (!d2.empty()) {
+            Card c2 = d2.draw();
+            if (c2.type == RoomType::Combat) {
+                ++combats;
+                if (c2.elite) {
+                    ++elites;
+                    CHECK(c2.difficulty >= 2);
+                }
+            }
+        }
+        CHECK(elites == 2);
+        CHECK(combats == 11);  // элита не добавляет комнат, а заменяет обычные
+    }
+
+    // Элитный отряд: маг, вор и двое телохранителей. Каждый слабее любого
+    // босса, но суммарно отряд сильнее обычного 3-звёздочного боя.
+    {
+        Rng erng(3);
+        std::vector<Enemy> eliteGroup = makeEliteEnemies(2, erng, 0);
+        CHECK(eliteGroup.size() == 4);
+        int mages = 0, thieves = 0, guards = 0, eliteHp = 0, eliteAtk = 0;
+        for (const Enemy& e : eliteGroup) {
+            CHECK(e.maxHp < 120);  // хрупчайший босс (Архимаг) - 120 ЗДР
+            CHECK(e.atk < 18);     // слабейший босс по АТК (Некромант) - 18
+            eliteHp += e.maxHp;
+            eliteAtk += e.atk;
+            if (e.magic) { ++mages; CHECK(!e.thief); }
+            else if (e.thief) ++thieves;
+            else ++guards;
+        }
+        CHECK(mages == 1 && thieves == 1 && guards == 2);
+        CHECK(eliteGroup[0].name.find("Элит") != std::string::npos);
+        CHECK(eliteGroup[1].name.find("Элит") != std::string::npos);
+
+        Rng nrng(3);
+        int normalHp = 0, normalAtk = 0;
+        for (const Enemy& e : makeEnemies(3, nrng, 0)) {
+            normalHp += e.maxHp;
+            normalAtk += e.atk;
+        }
+        CHECK(eliteHp > normalHp);
+        CHECK(eliteAtk > normalAtk);
+
+        Party ep;
+        ep.heroes = {tough("Воин", Role::Warrior, 20)};
+        Enemy em;
+        em.name = "Элитный маг";
+        em.maxHp = em.hp = 120;
+        em.atk = 12;
+        em.spd = 2;
+        em.magic = true;
+        Rng crng(5);
+        Combat cb(ep, {em}, crng);
+        std::ostringstream cos;
+        cb.save(cos);
+        std::istringstream cis(cos.str());
+        std::unique_ptr<Combat> cr = Combat::restore(ep, crng, cis);
+        CHECK(cr != nullptr);
+        if (cr) CHECK(cr->enemies().size() == 1 && cr->enemies()[0].magic && !cr->enemies()[0].thief);
+    }
+
+    // Элитный бой даёт артефакт и сохраняет флаг в подземелье.
+    {
+        Dungeon ed;
+        Card ec = card(RoomType::Combat, 2, doorBit(West));
+        ec.elite = true;
+        CHECK(ed.place(ec, {s.x + 1, s.y}));
+        std::ostringstream dos;
+        ed.save(dos);
+        std::istringstream dis(dos.str());
+        Dungeon ed2;
+        CHECK(Dungeon::load(dis, ed2));
+        const Room* rr = ed2.roomAt({s.x + 1, s.y});
+        CHECK(rr != nullptr && rr->card.elite);
+
+        std::vector<Hero> squad = {tough("Воин", Role::Warrior, 200), tough("Маг", Role::Mage, 200),
+                                   tough("Жрица", Role::Cleric, 200), tough("Вор", Role::Rogue, 200)};
+        Run er(ed, 11, squad);
+        const int before = er.artifacts();
+        CHECK(er.move(East));
+        CHECK(er.phase() == RunPhase::Fighting);
+        for (int guard = 0; guard < 400 && er.phase() == RunPhase::Fighting; ++guard) er.step();
+        CHECK(er.phase() != RunPhase::Fighting);
+        CHECK(er.artifacts() == before + 1);  // награда за элиту
+    }
 
     // ------------------------------------------------------------------ расы
     {

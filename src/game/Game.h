@@ -90,6 +90,9 @@ private:
     void nextFloor();
     void newGame(uint32_t seed);
     void refill(Slot& s);
+    // Выбранная карта: обычный слот руки или отдельный слот босса.
+    Slot& activeSlot() { return bossSelected_ ? bossSlot_ : hand_[selected_]; }
+    const Slot& activeSlot() const { return bossSelected_ ? bossSlot_ : hand_[selected_]; }
     void startRun();
     void failBuild(const std::string& why);
     void afterBuildAction();
@@ -295,6 +298,8 @@ private:
     Dungeon dungeon_;
     std::unique_ptr<Run> run_;
     Slot hand_[kHand];
+    Slot bossSlot_;                    // босс живёт вне руки, в отдельном слоте
+    bool bossSelected_ = false;        // выбран слот босса, а не карта руки
     int selected_ = 0;
     int placementsLeft_ = 0;
     int discardsLeft_ = 0;

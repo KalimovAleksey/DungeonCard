@@ -279,12 +279,18 @@ static Result playOne(int seed, int bossId, bool smartTeamPick, bool smartItems,
                       const std::vector<int>* fixedTeam = nullptr, const Meta* meta = nullptr,
                       int raceMode = 0, const std::vector<int>* fixedRaces = nullptr) {
     Rng rng(1000 + seed);
-    Deck deck(rng, bossId);
+    Deck deck(rng, 1);  // босс живёт в отдельном слоте, а не в колоде
     Dungeon dg;
     dg.placeShop(rng);  // торговец у края, как в игре
-    std::array<Card, 4> hand{};
-    std::array<bool, 4> has{};
-    auto refill = [&](int i) { has[i] = !deck.empty(); if (has[i]) hand[i] = deck.draw(); };
+    std::array<Card, 5> hand{};
+    std::array<bool, 5> has{};
+    hand[4] = makeBossCard(rng, bossId);
+    has[4] = true;
+    auto refill = [&](int i) {
+        if (i >= 4) { has[i] = false; return; }
+        has[i] = !deck.empty();
+        if (has[i]) hand[i] = deck.draw();
+    };
     for (int i = 0; i < 4; ++i) refill(i);
 
     auto score = [&](const Card& c, int left) {
@@ -297,7 +303,7 @@ static Result playOne(int seed, int bossId, bool smartTeamPick, bool smartItems,
     };
     for (int left = meta ? meta->buildPlacements() : kBasePlacements; left > 0; --left) {
         std::vector<int> order;
-        for (int i = 0; i < 4; ++i) if (has[i]) order.push_back(i);
+        for (int i = 0; i < 5; ++i) if (has[i]) order.push_back(i);
         std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return score(hand[a], left) > score(hand[b], left); });
         bool placed = false;
         for (int i : order) {

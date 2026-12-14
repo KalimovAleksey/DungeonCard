@@ -67,16 +67,19 @@ bool writeAtomic(const std::string& path, const std::string& data) {
 
 void saveCard(std::ostream& os, const Card& c) {
     os << ' ' << static_cast<int>(c.type) << ' ' << c.difficulty << ' ' << static_cast<int>(c.doors) << ' '
-       << c.bossId;
+       << cardSaveVariant(c);
 }
 
 bool loadCard(std::istream& is, Card& c) {
-    int type = 0, doors = 0;
-    if (!(is >> type >> c.difficulty >> doors >> c.bossId)) return false;
+    int type = 0, doors = 0, variant = -1;
+    if (!(is >> type >> c.difficulty >> doors >> variant)) return false;
     if (type < static_cast<int>(RoomType::Start) || type > static_cast<int>(RoomType::Event)) return false;
-    if (doors < 0 || doors > 15 || c.bossId < -1 || c.bossId >= kBossCount) return false;
+    if (doors < 0 || doors > 15 || variant < -1 || variant >= kBossCount) return false;
     c.type = static_cast<RoomType>(type);
     c.doors = static_cast<uint8_t>(doors);
+    // Старые сейвы хранили в этом поле только номер босса (-1 у прочих карт),
+    // новые - ещё и черту элитного боя; cardApplyVariant понимает оба случая.
+    cardApplyVariant(c, variant);
     return true;
 }
 
@@ -318,6 +321,8 @@ bool Game::saveRun() {
             os << ' ' << (slot.has ? 1 : 0);
             if (slot.has) saveCard(os, slot.card);
         }
+        os << "\nbossslot " << (bossSlot_.has ? 1 : 0);
+        if (bossSlot_.has) saveCard(os, bossSlot_.card);
         os << "\ndeck ";
         saveDeck(os, deck_);
         os << "\ndungeon\n";
@@ -409,6 +414,7 @@ bool Game::loadRun() {
     Deck deck;
     Dungeon dungeon;
     Slot hand[kHand];
+    Slot bossSlot;
     int selected = 0, placements = 0, discards = 0;
     std::unique_ptr<Run> run;
 
@@ -436,8 +442,46 @@ bool Game::loadRun() {
             slot.has = has != 0;
             if (slot.has && !loadCard(is, slot.card)) return false;
         }
-        if (!(is >> tag) || tag != "deck") return false;
+        // Старые сейвы писали сразу "deck": карта босса тогда лежала в руке
+        // или в колоде. Отдельный тег "bossslot" появился позже.
+        if (!(is >> tag)) return false;
+        bool bossSlotTagged = false;
+        if (tag == "bossslot") {
+            int has = 0;
+            if (!(is >> has)) return false;
+            bossSlot.has = has != 0;
+            if (bossSlot.has && !loadCard(is, bossSlot.card)) return false;
+            bossSlotTagged = true;
+            if (!(is >> tag) || tag != "deck") return false;
+        } else if (tag != "deck") {
+            return false;
+        }
         if (!loadDeck(is, deck)) return false;
+        if (!bossSlotTagged || !bossSlot.has) {
+            // Перенос босса из старого сейва: сначала ищем его в руке, потом
+            // в неразобранной колоде. В сейве будет ровно один босс.
+            if (!bossSlot.has) {
+                for (Slot& slot : hand) {
+                    if (slot.has && slot.card.type == RoomType::Boss) {
+                        bossSlot.card = slot.card;
+                        bossSlot.has = true;
+                        slot.has = false;
+                        break;
+                    }
+                }
+            }
+            if (!bossSlot.has) {
+                const auto& cards = deck.cards();
+                for (size_t i = 0; i < cards.size(); ++i) {
+                    if (cards[i].type == RoomType::Boss) {
+                        bossSlot.card = cards[i];
+                        bossSlot.has = true;
+                        deck.removeAt(i);
+                        break;
+                    }
+                }
+            }
+        }
         if (!(is >> tag) || tag != "dungeon" || !Dungeon::load(is, dungeon)) return false;
         selected = std::max(0, std::min(selected, kHand - 1));
         placements = std::max(0, placements);
@@ -465,6 +509,12 @@ bool Game::loadRun() {
         deck_ = std::move(deck);
         dungeon_ = std::move(dungeon);
         for (int i = 0; i < kHand; ++i) hand_[i] = hand[i];
+        // В старом сейве босс мог занимать карту руки: освободившийся слот
+        // добираем из колоды, чтобы рука снова была полной.
+        for (Slot& slot : hand_)
+            if (!slot.has) refill(slot);
+        bossSlot_ = bossSlot;
+        bossSelected_ = false;
         selected_ = selected;
         placementsLeft_ = placements;
         discardsLeft_ = discards;
@@ -474,6 +524,8 @@ bool Game::loadRun() {
         if (run_) dungeon_ = run_->dungeon();
         else dungeon_ = Dungeon();
         for (auto& slot : hand_) slot.has = false;
+        bossSlot_.has = false;
+        bossSelected_ = false;
     }
 
     // Кошелёк профиля — источник истины, но run.sav может быть новее.
@@ -649,6 +701,8 @@ void Game::resetForNewRun(uint32_t seed) {
     shopMsg_.clear();
     forgeMsg_.clear();
     showBossCard_ = false;
+    bossSlot_.has = false;
+    bossSelected_ = false;
     message_.clear();
     messageBad_ = false;
     runActive_ = false;
@@ -672,7 +726,10 @@ void Game::newGame(uint32_t seed) {
     currentFloor_ = 1;
     defeatedBosses_.clear();
 
-    deck_ = Deck(rng_, bossId_);
+    deck_ = Deck(rng_, currentFloor_);
+    bossSlot_.card = makeBossCard(rng_, bossId_);
+    bossSlot_.has = true;
+    bossSelected_ = false;
     dungeon_ = Dungeon();
     dungeon_.placeShop(rng_);
     run_.reset();
@@ -701,8 +758,12 @@ void Game::nextFloor() {
     dungeon_ = Dungeon();
     dungeon_.placeShop(rng_);
 
-    // Обновляем колоду с новым боссом (bossId_ уже выбран в updateSelect)
-    deck_ = Deck(rng_, bossId_);
+    // Обновляем колоду с новым боссом (bossId_ уже выбран в updateSelect).
+    // Босс в колоду не входит: он лежит в отдельном слоте.
+    deck_ = Deck(rng_, currentFloor_);
+    bossSlot_.card = makeBossCard(rng_, bossId_);
+    bossSlot_.has = true;
+    bossSelected_ = false;
 
     // Рука карт
     for (auto& s : hand_) s.has = false;
@@ -774,14 +835,20 @@ void Game::failBuild(const std::string& why) {
 }
 
 bool Game::hasAnyMove() const {
-    for (const auto& s : hand_) {
-        if (!s.has) continue;
-        if (s.card.type != RoomType::Boss && discardsLeft_ > 0) return true;
-        Card c = s.card;
+    auto canPlace = [&](const Card& card) {
+        Card c = card;
         for (int rot = 0; rot < 4; ++rot, c.rotate())
             for (int y = 0; y < Dungeon::Height; ++y)
                 for (int x = 0; x < Dungeon::Width; ++x)
                     if (dungeon_.check(c, {x, y}) == Dungeon::PlaceResult::Ok) return true;
+        return false;
+    };
+    // Босс не сбрасывается, поэтому для него важен только сам факт постановки.
+    if (bossSlot_.has && canPlace(bossSlot_.card)) return true;
+    for (const auto& s : hand_) {
+        if (!s.has) continue;
+        if (discardsLeft_ > 0) return true;
+        if (canPlace(s.card)) return true;
     }
     return false;
 }

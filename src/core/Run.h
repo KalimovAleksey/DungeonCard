@@ -164,7 +164,7 @@ private:
     void say(const std::string& s);
     void enterRoom(Vec2i p);
     void makeEventChoices();                 // выбрать NPC и подготовить варианты
-    void startFight(std::vector<Enemy> enemies, int lootTier, int bossId);
+    void startFight(std::vector<Enemy> enemies, int lootTier, int bossId, bool elite = false);
     void onFightWon();
     void resolveTrap(int difficulty);
     void giveLoot(int tier);
@@ -196,6 +196,7 @@ private:
     EventResult eventResult_;
     int pendingPlacementBonus_ = 0;
     bool bossRewardedRecorded_ = false;
+    bool pendingElite_ = false;    // текущий бой - элитный: после победы даёт артефакт
     bool freeReviveUsed_ = false;  // на привале разрешена только одна бесплатная попытка
     int cleared_ = 0;
     std::map<Vec2i, std::vector<ShopOffer>> stocks_;  // лоты торговцев (по комнатам)

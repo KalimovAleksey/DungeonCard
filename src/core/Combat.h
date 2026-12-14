@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "Boss.h"
+#include "Card.h"
 #include "Party.h"
 #include "Rng.h"
 
@@ -18,6 +19,8 @@ struct Enemy {
     int bossId = -1;     // >= 0: босс или его порождение
     bool boss = false;   // главный босс
     bool minion = false; // призванный скелет
+    bool magic = false;  // элитный маг: атаки игнорируют половину ЗАЩ героя
+    bool thief = false;  // элитный вор: крадёт монеты и отдаёт их после смерти
     int gen = 0;         // поколение слизня (0 - исходный)
     int slot = 0;        // место на арене (для отрисовки)
     int size = 72;       // размер спрайта
@@ -28,6 +31,9 @@ struct Enemy {
 };
 
 std::vector<Enemy> makeEnemies(int difficulty, Rng& rng, int coinBonusPct = 0);  // группа врагов по сложности 1..3
+// Элитный отряд: элитный маг, элитный вор и двое телохранителей (рыцари или
+// бандиты). Каждый по отдельности слабее босса, но бой тяжелее 3-звёздочного.
+std::vector<Enemy> makeEliteEnemies(int difficulty, Rng& rng, int coinBonusPct = 0);
 Enemy makeBoss(int bossId);
 
 // Масштабирование врагов по этажам. Один и тот же множитель применяется ко всем

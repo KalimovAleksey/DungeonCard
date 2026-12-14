@@ -119,7 +119,13 @@ void Run::enterRoom(Vec2i p) {
 
     switch (r->card.type) {
         case RoomType::Combat:
-            startFight(makeEnemies(d, rng_, meta_.coinBonusPct()), d, -1);
+            if (r->card.elite) {
+                const int tier = std::min(3, d + 1);  // элита ценнее обычного боя, но тир 4 остаётся за боссом
+                say("ЭЛИТА: элитный маг, вор и стража!");
+                startFight(makeEliteEnemies(d, rng_, meta_.coinBonusPct()), tier, -1, true);
+            } else {
+                startFight(makeEnemies(d, rng_, meta_.coinBonusPct()), d, -1);
+            }
             break;
         case RoomType::Treasure:
             if (d >= 2) {
@@ -473,9 +479,10 @@ bool Run::openForge() {
 
 // ------------------------------------------------------------------ бой
 
-void Run::startFight(std::vector<Enemy> enemies, int lootTier, int bossId) {
+void Run::startFight(std::vector<Enemy> enemies, int lootTier, int bossId, bool elite) {
     pendingTier_ = lootTier;
     fightBoss_ = bossId;
+    pendingElite_ = elite;
     ++fightId_;
     combat_ = std::make_unique<Combat>(party_, std::move(enemies), rng_, bossId, floor_);
     combat_->setDamageReduction(meta_.damageReducePct());
@@ -541,6 +548,13 @@ void Run::onFightWon() {
     }
     say("Враги разбиты.");
     giveLoot(pendingTier_);
+    if (pendingElite_) {
+        pendingElite_ = false;
+        ++artifacts_;
+        const int bonus = coinGain(12);
+        party_.coins += bonus;
+        say(fmt("Элита повержена: +1 артефакт и +%d монет.", bonus));
+    }
     phase_ = RunPhase::Exploring;
 }
 
@@ -839,7 +853,8 @@ void Run::save(std::ostream& os) const {
     rng_.saveState(os);
     os << '\n' << artifacts_ << ' ' << pendingTier_ << ' ' << pendingBoss_ << ' ' << fightBoss_ << ' ' << fightId_
        << ' ' << (newLoot_ ? 1 : 0) << ' ' << (bossRewardClaimed_ ? 1 : 0) << ' ' << (bossRewardedRecorded_ ? 1 : 0)
-       << ' ' << pendingPlacementBonus_ << ' ' << (freeReviveUsed_ ? 1 : 0) << ' ' << cleared_ << '\n';
+       << ' ' << pendingPlacementBonus_ << ' ' << (freeReviveUsed_ ? 1 : 0) << ' ' << cleared_ << ' '
+       << (pendingElite_ ? 1 : 0) << '\n';
     os << "squad " << squad_.size();
     for (Role r : squad_) os << ' ' << static_cast<int>(r);
     os << "\ndied " << died_.size();
@@ -893,13 +908,22 @@ std::unique_ptr<Run> Run::restore(std::istream& is) {
     if (!r->rng_.loadState(is)) return nullptr;
 
     int newLoot = 0, claimed = 0, recorded = 0, freeRevive = 0;
-    if (!(is >> r->artifacts_ >> r->pendingTier_ >> r->pendingBoss_ >> r->fightBoss_ >> r->fightId_ >> newLoot >>
+    // Строку со сводкой читаем целиком: так в конец можно добавлять новые
+    // поля, и старые сейвы без них продолжают загружаться.
+    std::string statsLine;
+    std::getline(is, statsLine);  // остаток строки с состоянием RNG
+    if (!std::getline(is, statsLine)) return nullptr;
+    std::istringstream stats(statsLine);
+    if (!(stats >> r->artifacts_ >> r->pendingTier_ >> r->pendingBoss_ >> r->fightBoss_ >> r->fightId_ >> newLoot >>
           claimed >> recorded >> r->pendingPlacementBonus_ >> freeRevive >> r->cleared_))
         return nullptr;
+    int elite = 0;
+    if (!(stats >> elite)) elite = 0;  // старые сейвы не знали об элите
     r->newLoot_ = newLoot != 0;
     r->bossRewardClaimed_ = claimed != 0;
     r->bossRewardedRecorded_ = recorded != 0;
     r->freeReviveUsed_ = freeRevive != 0;
+    r->pendingElite_ = elite != 0;
 
     size_t squadCount = 0;
     if (!(is >> tag) || tag != "squad" || !(is >> squadCount) || squadCount > 32) return nullptr;

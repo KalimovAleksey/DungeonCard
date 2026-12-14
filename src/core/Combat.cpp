@@ -71,6 +71,50 @@ std::vector<Enemy> makeEnemies(int d, Rng& rng, int coinBonusPct) {
     return out;
 }
 
+std::vector<Enemy> makeEliteEnemies(int d, Rng& rng, int coinBonusPct) {
+    // Элитный отряд всегда одного состава: элитный маг, элитный вор и двое
+    // телохранителей (рыцари или бандиты). Каждый враг по отдельности слабее
+    // любого босса (у самого хрупкого босса 120 ЗДР и 18 АТК), но вместе они
+    // опаснее обычной комнаты боя даже на 3 звезды.
+    const int stars = std::max(0, d - 2);  // 3-звёздочная элита чуть крепче
+    const int coinPct = 100 + std::max(0, coinBonusPct);
+
+    auto make = [&](const std::string& name, int hp, int atk, int def, int spd, int coin, int slot) {
+        Enemy e;
+        e.name = name;
+        e.maxHp = e.hp = std::max(1, (hp + rng.range(-4, 4)) * (100 + 10 * stars) / 100);
+        e.atk = atk + stars;
+        e.def = def;
+        e.spd = spd;
+        e.slot = slot;
+        e.coins = coin * coinPct / 100;
+        return e;
+    };
+
+    const bool knights = rng.range(0, 1) == 0;
+    std::vector<Enemy> out;
+
+    Enemy mage = make("Элитный маг", 90, 15, 1, 6, 28, 0);
+    mage.magic = true;  // бьёт магией: игнорирует половину ЗАЩ героя
+    mage.size = 84;
+    mage.art = enemyArt("elite_mage");
+    out.push_back(mage);
+
+    Enemy thief = make("Элитный вор", 80, 14, 2, 7, 36, 1);
+    thief.thief = true;  // крадёт монеты и отдаёт их после своей смерти
+    thief.size = 84;
+    thief.art = enemyArt("elite_thief");
+    out.push_back(thief);
+
+    for (int i = 0; i < 2; ++i) {
+        Enemy e = knights ? make(fmt("Рыцарь %d", i + 1), 48, 11, 4, 3, 12, 2 + i)
+                          : make(fmt("Бандит %d", i + 1), 40, 13, 1, 5, 14, 2 + i);
+        e.art = enemyArt(knights ? "death_knight" : "bandit");
+        out.push_back(e);
+    }
+    return out;
+}
+
 Enemy makeBoss(int id) {
     const BossInfo& info = bossInfo(id);
     Enemy e;
@@ -1197,8 +1241,22 @@ void Combat::enemyAct(int i, std::vector<std::string>& log) {
     // ------------------------------------------------------ обычная атака
     int t = pickWeightedHero();
     if (t < 0) return;
-    int dmg = hurtHero(i, t, calcDmg(atk, party_.heroes[t].def), act, log);
+    const bool magic = enemies_[i].magic;
+    int dmg = hurtHero(i, t, calcDmg(atk, magic ? party_.heroes[t].def / 2 : party_.heroes[t].def), act, log);
+    if (magic) act.kind = CombatAction::Ranged;  // магический удар: снаряд и игнор половины ЗАЩ
     events_.push_back(act);
+
+    // Элитный вор крадёт монеты. Они попадают в его добычу и возвращаются
+    // отряду только после смерти вора - риск и награда в одном враге.
+    if (enemies_[i].thief && dmg > 0 && party_.coins > 0) {
+        const int steal = std::min(party_.coins, std::max(1, atk / 5));
+        if (steal > 0) {
+            party_.coins -= steal;
+            enemies_[i].coins += steal;
+            log.push_back(fmt("%s крадёт %d монет!", enemies_[i].name.c_str(), steal));
+            shout(i, fmt("Крадёт %d монет!", steal));
+        }
+    }
 
     // Друид лечит себя частью нанесённого урона.
     if (id == BossDruid) {
@@ -1333,6 +1391,11 @@ void Combat::save(std::ostream& os) const {
     os << "warriorShield " << warriorShield_.size();
     for (int v : warriorShield_) os << ' ' << v;
     os << '\n';
+    // Черты элитных врагов. Отдельная необязательная строка нужна, чтобы
+    // не менять формат сохранения середины боя для старых сейвов.
+    os << "enemyTraits " << enemies_.size();
+    for (const Enemy& e : enemies_) os << ' ' << (e.magic ? 1 : 0) << ' ' << (e.thief ? 1 : 0);
+    os << '\n';
 }
 
 std::unique_ptr<Combat> Combat::restore(Party& party, Rng& rng, std::istream& is) {
@@ -1387,6 +1450,23 @@ std::unique_ptr<Combat> Combat::restore(Party& party, Rng& rng, std::istream& is
             c->warriorShield_.assign(n, 0);
             for (size_t i = 0; i < n; ++i)
                 if (!(ls >> c->warriorShield_[i])) return nullptr;
+        }
+    }
+    // Черты элитных врагов: необязательная строка, в старых сейвах её нет.
+    std::string traitsLine;
+    if (std::getline(is, traitsLine)) {
+        std::istringstream ts(traitsLine);
+        std::string traitsTag;
+        size_t n = 0;
+        if ((ts >> traitsTag) && traitsTag == "enemyTraits" && (ts >> n) && n <= 64) {
+            for (size_t i = 0; i < n; ++i) {
+                int magic = 0, thief = 0;
+                if (!(ts >> magic >> thief)) return nullptr;
+                if (i < c->enemies_.size()) {
+                    c->enemies_[i].magic = magic != 0;
+                    c->enemies_[i].thief = thief != 0;
+                }
+            }
         }
     }
     c->events_.clear();  // события последнего шага - временные данные интерфейса

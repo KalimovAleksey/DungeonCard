@@ -55,6 +55,8 @@ Color bossColor(int id) {
 Color enemyColor(const Enemy& e) {
     if (e.minion) return {200, 200, 210, 255};
     if (e.bossId >= 0) return bossColor(e.bossId);
+    if (e.magic) return {150, 95, 205, 255};  // элитный маг
+    if (e.thief) return {205, 165, 70, 255};  // элитный вор
     return {170, 70, 70, 255};
 }
 
